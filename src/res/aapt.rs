@@ -364,7 +364,7 @@ fn run_command(bin: &Path, args: &[String]) -> Result<()> {
             log_w!("{}", line);
         }
         return Err(ApktoolError::msg(format!(
-            "brut.common.BrutException: could not exec (exit code = {}): {} {:?}\n{}{}",
+            "aapt2 execution failed (exit code = {}): {} {:?}\n{}{}",
             output.status.code().unwrap_or(-1),
             bin.display(),
             args,

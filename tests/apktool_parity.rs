@@ -80,7 +80,7 @@ fn zip_path_traversal_security_test() {
 
 #[test]
 fn malicious_yaml_test() {
-    let bad = "version: 3.1.0\napkFileName: ../evil.apk\n";
+    let bad = "version: 0.1.0\napkFileName: ../evil.apk\n";
     assert!(ApkInfo::parse_str(bad).is_err());
 }
 
@@ -205,6 +205,7 @@ fn build_and_decode_testapp_full_roundtrip() {
 
     // Verify metadata
     let info = ApkInfo::load(&decoded.join("apktool.yml")).unwrap();
+    assert_eq!(info.version.as_deref(), Some(apkrs::VERSION));
     assert!(info.feature_flags.contains("brut.feature.permission"));
     assert!(info.feature_flags.contains("brut.feature.activity"));
     assert!(!info.do_not_compress.contains(&"jpg".to_string()));

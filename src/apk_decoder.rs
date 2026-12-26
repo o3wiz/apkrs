@@ -66,7 +66,7 @@ impl ApkDecoder {
             String::new()
         };
         log_i!(
-            "Using Apktool {} on {}{}",
+            "Using apkrs {} on {}{}",
             self.config.version,
             apk_name,
             threads_msg

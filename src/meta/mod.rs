@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn yaml_roundtrip_and_unknown_fields() {
         let raw = "\
-version: 3.1.0
+version: 0.1.0
 apkFileName: testapp.apk
 isFrameworkApk: false
 usesFramework:
@@ -332,7 +332,7 @@ doNotCompress:
 - assets/0byte_file.jpg
 ";
         let info = ApkInfo::parse_str(raw).unwrap();
-        assert_eq!(info.version.as_deref(), Some("3.1.0"));
+        assert_eq!(info.version.as_deref(), Some("0.1.0"));
         assert_eq!(info.apk_file_name.as_deref(), Some("testapp.apk"));
         assert_eq!(info.uses_framework.ids, vec![1]);
         assert_eq!(info.sdk_info.min_sdk_version.as_deref(), Some("14"));
@@ -356,7 +356,7 @@ doNotCompress:
     #[test]
     fn rejects_malicious_apk_file_name_and_syntax_errors() {
         assert!(matches!(
-            ApkInfo::parse_str("version: 3.1.0\napkFileName: ../evil.apk\n"),
+            ApkInfo::parse_str("version: 0.1.0\napkFileName: ../evil.apk\n"),
             Err(ApktoolError::Security(_))
         ));
         assert!(matches!(

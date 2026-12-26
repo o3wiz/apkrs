@@ -1,8 +1,9 @@
 apkrs
 Copyright 2026 Daniel Aviv
 
-This product includes software and assets derived from or bundled from the
-following Apache License 2.0 projects:
+This product is an independent Rust project inspired by and compatible with
+Apktool, and includes assets or behavioral references derived from the
+following open-source projects:
 
 - Apktool (https://github.com/iBotPeaches/Apktool)
   Copyright Ryszard Wiśniewski, Connor Tumbleson, and contributors.
@@ -14,3 +15,13 @@ following Apache License 2.0 projects:
   Copyright The Android Open Source Project.
   Licensed under the Apache License, Version 2.0.
   Prebuilt binaries and framework archive bundled under `prebuilt/`.
+
+- smali / baksmali (https://github.com/google/smali)
+  Copyright Ben Gruver and Google LLC.
+  Licensed under the BSD 3-Clause License.
+  Used as the Smali syntax and disassembly format reference.
+
+- Lobster Font (tests/fixtures/testapp/res/font/lobster_regular.otf)
+  Copyright (c) 2010 Pablo Impallari (www.impallari.com).
+  Licensed under the SIL Open Font License, Version 1.1.
+  Bundled solely as a test fixture (not compiled into release binaries).

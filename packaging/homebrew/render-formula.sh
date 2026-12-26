@@ -125,7 +125,7 @@ validate_sha256 "linux-x86_64" "$LINUX_X86_64_SHA256"
 render() {
   cat <<EOF
 class Apkrs < Formula
-  desc "Fast, full-featured pure-Rust clone of Apktool"
+  desc "Fast, full-featured pure-Rust tool for decoding and rebuilding Android APK files"
   homepage "https://github.com/o3wiz/apkrs"
   version "${VERSION}"
   license "Apache-2.0"

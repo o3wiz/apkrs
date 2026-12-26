@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-`apkrs` is a pure-Rust (edition 2024, MSRV 1.95) clone of Apktool for decoding and rebuilding Android APK files.
+`apkrs` is a pure-Rust (edition 2024, MSRV 1.95) tool for decoding and rebuilding Android APK files, inspired by and CLI-compatible with Apktool.
 
 - `src/lib.rs`: public library exports (`ApkDecoder`, `ApkBuilder`, `ApkFile`, `ApkInfo`, `Config`, `Framework`, `VERSION` derived from `Cargo.toml`).
 - `src/main.rs`: CLI argument parsing and subcommand dispatch (`d`, `b`, `if`, `cf`, `lf`, `pr`, `h`, `v`).

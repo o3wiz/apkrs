@@ -9,13 +9,10 @@ use apkrs::error::ApktoolError;
 use apkrs::log::{LogLevel, set_level};
 use apkrs::res::aapt::AaptManager;
 use apkrs::util::io::{get_file_extension, get_name_without_extension};
-use apkrs::{ApkBuilder, ApkDecoder, BAKSMALI_VERSION, Framework, SMALI_VERSION, VERSION};
+use apkrs::{ApkBuilder, ApkDecoder, Framework, VERSION};
 
 fn banner() -> String {
-    format!(
-        "Apktool {VERSION} (apkrs - Rust) - a tool for reengineering Android apk files\n\
-         with smali {SMALI_VERSION} and baksmali {BAKSMALI_VERSION}"
-    )
+    format!("apkrs {VERSION} - a pure-Rust tool for decoding and rebuilding Android APK files")
 }
 
 #[derive(Parser)]
@@ -272,7 +269,7 @@ enum Commands {
 
 fn main() {
     #[cfg(not(target_pointer_width = "64"))]
-    eprintln!("Warning: Apktool no longer supports 32-bit platforms.");
+    eprintln!("Warning: apkrs does not support 32-bit platforms.");
 
     let mut raw_args: Vec<String> = std::env::args().collect();
     if raw_args.len() == 1 {

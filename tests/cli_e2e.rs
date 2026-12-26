@@ -34,7 +34,10 @@ fn cli_version_and_help_commands() {
         let out = cmd.output().expect("run help");
         assert!(out.status.success(), "help failed for {sub}");
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(stdout.contains("Apktool"), "missing header for {sub}");
+        assert!(
+            stdout.contains(&format!("apkrs {}", env!("CARGO_PKG_VERSION"))),
+            "missing header for {sub}"
+        );
     }
 }
 

@@ -65,7 +65,7 @@ impl ApkBuilder {
             String::new()
         };
         log_i!(
-            "Using Apktool {} on {}{}",
+            "Using apkrs {} on {}{}",
             self.config.version,
             dir_name,
             threads_msg

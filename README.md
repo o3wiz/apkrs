@@ -4,7 +4,7 @@
 [![Release](https://github.com/o3wiz/apkrs/actions/workflows/release.yml/badge.svg)](https://github.com/o3wiz/apkrs/actions/workflows/release.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-A fast, full-featured, pure-Rust clone of [Apktool](https://github.com/iBotPeaches/Apktool) for decoding and rebuilding Android APK files without requiring a JVM.
+A fast, full-featured, pure-Rust tool for decoding and rebuilding Android APK files without requiring a JVM — inspired by and CLI-compatible with [Apktool](https://github.com/iBotPeaches/Apktool).
 
 - **Single self-contained binary**: Bundles `aapt2` (macOS universal, Linux `x86_64`, Windows `x86_64`) and Android framework resources out of the box.
 - **Native Rust DEX & resource engines**: Pure-Rust Baksmali/Smali disassembler and assembler, binary `resources.arsc` & AXML parser/serializer, 9-patch PNG decoder, and `apktool.yml` parser/writer.
