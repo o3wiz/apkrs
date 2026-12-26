@@ -16,8 +16,8 @@ pub const RAW_DIRS: &[&str] = &["assets", "lib"];
 
 const NO_COMPRESS_EXTS: &[&str] = &[
     "dex", "arsc", "so", "jpg", "jpeg", "png", "gif", "wav", "mp2", "mp3", "ogg", "aac", "mpg",
-    "mpeg", "mid", "midi", "smf", "jet", "rtttl", "imy", "xmf", "mp4", "m4a", "m4v", "3gp",
-    "3gpp", "3g2", "3gpp2", "amr", "awb", "wma", "wmv", "webm", "webp", "mkv",
+    "mpeg", "mid", "midi", "smf", "jet", "rtttl", "imy", "xmf", "mp4", "m4a", "m4v", "3gp", "3gpp",
+    "3g2", "3gpp2", "amr", "awb", "wma", "wmv", "webm", "webp", "mkv",
 ];
 
 pub struct ApkDecoder {
@@ -201,7 +201,9 @@ impl ApkDecoder {
     fn copy_raw_file(&self, apk_file: &ApkFile, out_dir: &Path, name: &str) -> Result<()> {
         log_i!("Copying raw {}...", name);
         let entry = apk_file.get_entry(name)?;
-        apk_file.archive().extract_entry_into_dir(entry, out_dir, name);
+        apk_file
+            .archive()
+            .extract_entry_into_dir(entry, out_dir, name);
         Ok(())
     }
 
@@ -286,10 +288,10 @@ impl ApkDecoder {
         let mut apk_info = apk_file.apk_info();
         apk_info.version = Some(self.config.version.clone());
 
-        if self.config.is_decode_resources_none() || !apk_file.has_entry("AndroidManifest.xml") {
-            if inferred_api_level > 0 {
-                apk_info.sdk_info.min_sdk_version = Some(inferred_api_level.to_string());
-            }
+        if (self.config.is_decode_resources_none() || !apk_file.has_entry("AndroidManifest.xml"))
+            && inferred_api_level > 0
+        {
+            apk_info.sdk_info.min_sdk_version = Some(inferred_api_level.to_string());
         }
 
         let no_compress_set: FxHashSet<&str> = NO_COMPRESS_EXTS.iter().copied().collect();
@@ -356,15 +358,13 @@ fn is_original_file(name: &str) -> bool {
     if name == "AndroidManifest.xml" || name == "stamp-cert-sha256" {
         return true;
     }
-    if let Some(rest) = name.strip_prefix("META-INF/") {
-        if !rest.contains('/') {
-            if let Some(dot) = rest.rfind('.') {
-                if dot > 0 {
-                    let ext = &rest[dot + 1..];
-                    return matches!(ext, "RSA" | "SF" | "MF");
-                }
-            }
-        }
+    if let Some(rest) = name.strip_prefix("META-INF/")
+        && !rest.contains('/')
+        && let Some(dot) = rest.rfind('.')
+        && dot > 0
+    {
+        let ext = &rest[dot + 1..];
+        return matches!(ext, "RSA" | "SF" | "MF");
     }
     false
 }

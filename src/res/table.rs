@@ -353,12 +353,15 @@ impl ResPackage {
             )));
         }
 
-        let spec = self.get_entry_spec(type_id, entry_id).cloned().ok_or_else(|| {
-            ApktoolError::UndefinedResObject(format!(
-                "entry spec: pkgId=0x{:02x}, typeId=0x{:02x}, entryId=0x{:04x}",
-                self.pkg_id, type_id, entry_id
-            ))
-        })?;
+        let spec = self
+            .get_entry_spec(type_id, entry_id)
+            .cloned()
+            .ok_or_else(|| {
+                ApktoolError::UndefinedResObject(format!(
+                    "entry spec: pkgId=0x{:02x}, typeId=0x{:02x}, entryId=0x{:04x}",
+                    self.pkg_id, type_id, entry_id
+                ))
+            })?;
         if !self.types.contains_key(&type_key) {
             self.add_type(type_id, config.clone(), flag.clone())?;
         }
@@ -589,10 +592,11 @@ impl ResTable {
 
         // Slow path: serialize external framework/library loading so each package loads ONCE.
         let _guard = self.load_lock.lock();
-        if pkg_id != SYS_PACKAGE_ID && self.inner.read().main_package_id.is_some() {
-            if self.try_load_library_by_id(pkg_id)? {
-                return Ok(());
-            }
+        if pkg_id != SYS_PACKAGE_ID
+            && self.inner.read().main_package_id.is_some()
+            && self.try_load_library_by_id(pkg_id)?
+        {
+            return Ok(());
         }
 
         if self.inner.read().package_groups.contains_key(&pkg_id) {
@@ -656,7 +660,8 @@ impl ResTable {
     fn load_framework_by_id(&self, pkg_id: u8) -> Result<()> {
         {
             let inner = self.inner.read();
-            if inner.frame_package_ids.contains(&pkg_id) && inner.package_groups.contains_key(&pkg_id)
+            if inner.frame_package_ids.contains(&pkg_id)
+                && inner.package_groups.contains_key(&pkg_id)
             {
                 return Ok(());
             }
@@ -665,7 +670,10 @@ impl ResTable {
         let fw = Framework::new(self.config.clone());
         let fw_path = fw.get_file(pkg_id as u32, None)?;
         let apk = ApkFile::open(&fw_path)?;
-        log_i!("Loading resource table from framework: {}", fw_path.display());
+        log_i!(
+            "Loading resource table from framework: {}",
+            fw_path.display()
+        );
         self.load_packages_from_apk(&apk, false)?;
 
         let mut inner = self.inner.write();
@@ -683,10 +691,7 @@ impl ResTable {
 
     /// Resolves `(pkg_id, pkg_name, type_name, entry_name)` for `res_id`, loading framework/library if needed.
     /// Returns `Ok(None)` if entry spec is undefined (but propagates `FrameworkNotFound` etc.).
-    pub fn resolve_spec_info(
-        &self,
-        res_id: ResId,
-    ) -> Result<Option<(u8, String, String, String)>> {
+    pub fn resolve_spec_info(&self, res_id: ResId) -> Result<Option<(u8, String, String, String)>> {
         if res_id.is_null() {
             return Ok(None);
         }
@@ -719,28 +724,31 @@ impl ResTable {
         if let Some(entry) = pg.get_default_entry(res_id.type_id(), res_id.entry_id()) {
             return Ok(Some(entry.clone()));
         }
-        if pg.packages.iter().any(|p| p.is_dependency) {
-            if let Some(spec) = pg.get_entry_spec(res_id.type_id(), res_id.entry_id()) {
-                return Ok(Some(ResEntry {
-                    pkg_id: pg.id,
-                    pkg_name: pg.name.clone(),
-                    type_id: spec.type_id,
-                    type_name: spec.type_name.clone(),
-                    config: ResConfig::default(),
-                    flag: None,
-                    entry_id: spec.id,
-                    res_id: spec.res_id,
-                    name: spec.name.clone(),
-                    value: ResValue::CustomId,
-                }));
-            }
+        if pg.packages.iter().any(|p| p.is_dependency)
+            && let Some(spec) = pg.get_entry_spec(res_id.type_id(), res_id.entry_id())
+        {
+            return Ok(Some(ResEntry {
+                pkg_id: pg.id,
+                pkg_name: pg.name.clone(),
+                type_id: spec.type_id,
+                type_name: spec.type_name.clone(),
+                config: ResConfig::default(),
+                flag: None,
+                entry_id: spec.id,
+                res_id: spec.res_id,
+                name: spec.name.clone(),
+                value: ResValue::CustomId,
+            }));
         }
         Ok(None)
     }
 
     /// Resolves `ResAttribute` for an XML attribute ID (returns cloned ResAttribute whose `Arc<AtomicU32>`
     /// shares the live format bitmask with the table!).
-    pub fn resolve_attr_for_xml(&self, res_id: ResId) -> Result<Option<(String, Option<ResAttribute>)>> {
+    pub fn resolve_attr_for_xml(
+        &self,
+        res_id: ResId,
+    ) -> Result<Option<(String, Option<ResAttribute>)>> {
         if res_id.is_null() {
             return Ok(None);
         }
@@ -863,7 +871,10 @@ impl ResTable {
                         log_w!("Unresolved enum/flag symbol reference: {}", key_id);
                         continue;
                     }
-                    log_d!("Injecting dummy for unresolved symbol reference: {}", key_id);
+                    log_d!(
+                        "Injecting dummy for unresolved symbol reference: {}",
+                        key_id
+                    );
                     let mut inner = self.inner.write();
                     let pkg = inner
                         .package_groups
@@ -900,7 +911,10 @@ impl ResTable {
                         log_w!("Unresolved style item reference: {}", key_id);
                         continue;
                     }
-                    log_d!("Injecting dummy for unresolved style item reference: {}", key_id);
+                    log_d!(
+                        "Injecting dummy for unresolved style item reference: {}",
+                        key_id
+                    );
                     let mut inner = self.inner.write();
                     let pkg = inner
                         .package_groups
@@ -961,7 +975,10 @@ impl ResTableInner {
     pub fn get_dynamic_ref_package_name(&self, id: u8) -> Option<String> {
         let name = self.dynamic_ref_table.get(&id).cloned();
         if name.is_none() {
-            log_w!("Dynamic ref package name not defined for package ID: 0x{:02x}", id);
+            log_w!(
+                "Dynamic ref package name not defined for package ID: 0x{:02x}",
+                id
+            );
         }
         name
     }

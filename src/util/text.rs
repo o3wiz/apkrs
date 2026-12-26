@@ -1,5 +1,19 @@
-/// Exact port of `brut.util.TextUtils` for exact XML escaping, color/int/float parsing,
-/// and Java identifier validation compatibility.
+//! Exact port of `brut.util.TextUtils` for exact XML escaping, color/int/float parsing,
+//! and Java identifier validation compatibility.
+
+use std::fmt;
+
+/// Error returned when a resource text value cannot be parsed as a color, integer, or float.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseError;
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("invalid resource literal")
+    }
+}
+
+impl std::error::Error for ParseError {}
 
 const SINGLE_PRECISION_BIAS: i32 = 127;
 const SINGLE_PRECISION_EXP_MIN: i32 = -126;
@@ -16,30 +30,98 @@ const DEC_SIGNIFICAND_DOWN_SHIFT: u32 = 36;
 const ROUND_VALUE: u64 = 1u64 << 35;
 
 const POSITIVE_SIGNIFICANDS: [u64; 39] = [
-    0x0800_0000_0000_0000, 0x0A00_0000_0000_0000, 0x0C80_0000_0000_0000, 0x0FA0_0000_0000_0000, 0x09C4_0000_0000_0000,
-    0x0C35_0000_0000_0000, 0x0F42_4000_0000_0000, 0x0989_6800_0000_0000, 0x0BEB_C200_0000_0000, 0x0EE6_B280_0000_0000,
-    0x0950_2F90_0000_0000, 0x0BA4_3B74_0000_0000, 0x0E8D_4A51_0000_0000, 0x0918_4E72_A000_0000, 0x0B5E_620F_4800_0000,
-    0x0E35_FA93_1A00_0000, 0x08E1_BC9B_F040_0000, 0x0B1A_2BC2_EC50_0000, 0x0DE0_B6B3_A764_0000, 0x08AC_7230_489E_8000,
-    0x0AD7_8EBC_5AC6_2000, 0x0D8D_726B_7177_A800, 0x0878_6783_26EA_C900, 0x0A96_8163_F0A5_7B40, 0x0D3C_21BC_ECCE_DA10,
-    0x0845_9516_1401_484A, 0x0A56_FA5B_9901_9A5C, 0x0CEC_B8F2_7F42_00F3, 0x0813_F397_8F89_4098, 0x0A18_F07D_736B_90BE,
-    0x0C9F_2C9C_D046_74ED, 0x0FC6_F7C4_0458_1229, 0x09DC_5ADA_82B7_0B59, 0x0C53_7191_2364_CE30, 0x0F68_4DF5_6C3E_01BC,
-    0x09A1_30B9_63A6_C115, 0x0C09_7CE7_BC90_715B, 0x0F0B_DC21_ABB4_8DB2, 0x0967_6995_0B50_D88F,
+    0x0800_0000_0000_0000,
+    0x0A00_0000_0000_0000,
+    0x0C80_0000_0000_0000,
+    0x0FA0_0000_0000_0000,
+    0x09C4_0000_0000_0000,
+    0x0C35_0000_0000_0000,
+    0x0F42_4000_0000_0000,
+    0x0989_6800_0000_0000,
+    0x0BEB_C200_0000_0000,
+    0x0EE6_B280_0000_0000,
+    0x0950_2F90_0000_0000,
+    0x0BA4_3B74_0000_0000,
+    0x0E8D_4A51_0000_0000,
+    0x0918_4E72_A000_0000,
+    0x0B5E_620F_4800_0000,
+    0x0E35_FA93_1A00_0000,
+    0x08E1_BC9B_F040_0000,
+    0x0B1A_2BC2_EC50_0000,
+    0x0DE0_B6B3_A764_0000,
+    0x08AC_7230_489E_8000,
+    0x0AD7_8EBC_5AC6_2000,
+    0x0D8D_726B_7177_A800,
+    0x0878_6783_26EA_C900,
+    0x0A96_8163_F0A5_7B40,
+    0x0D3C_21BC_ECCE_DA10,
+    0x0845_9516_1401_484A,
+    0x0A56_FA5B_9901_9A5C,
+    0x0CEC_B8F2_7F42_00F3,
+    0x0813_F397_8F89_4098,
+    0x0A18_F07D_736B_90BE,
+    0x0C9F_2C9C_D046_74ED,
+    0x0FC6_F7C4_0458_1229,
+    0x09DC_5ADA_82B7_0B59,
+    0x0C53_7191_2364_CE30,
+    0x0F68_4DF5_6C3E_01BC,
+    0x09A1_30B9_63A6_C115,
+    0x0C09_7CE7_BC90_715B,
+    0x0F0B_DC21_ABB4_8DB2,
+    0x0967_6995_0B50_D88F,
 ];
 const POSITIVE_SHIFTS: [i32; 39] = [
     0, 3, 6, 9, 13, 16, 19, 23, 26, 29, 33, 36, 39, 43, 46, 49, 53, 56, 59, 63, 66, 69, 73, 76, 79,
     83, 86, 89, 93, 96, 99, 102, 106, 109, 112, 116, 119, 122, 126,
 ];
 const NEGATIVE_SIGNIFICANDS: [u64; 47] = [
-    0x0CCC_CCCC_CCCC_CCCC, 0x0A3D_70A3_D70A_3D70, 0x0831_26E9_78D4_FDF3, 0x0D1B_7175_8E21_9652, 0x0A7C_5AC4_71B4_7842,
-    0x0863_7BD0_5AF6_C69B, 0x0D6B_F94D_5E57_A42B, 0x0ABC_C771_1846_1CEF, 0x0897_05F4_136B_4A59, 0x0DBE_6FEC_EBDE_DD5B,
-    0x0AFE_BFF0_BCB2_4AAF, 0x08CB_CCC0_96F5_088C, 0x0E12_E134_24BB_40E1, 0x0B42_4DC3_5095_CD80, 0x0901_D7CF_73AB_0ACD,
-    0x0E69_594B_EC44_DE15, 0x0B87_7AA3_236A_4B44, 0x0939_2EE8_E921_D5D0, 0x0EC1_E4A7_DB69_561A, 0x0BCE_5086_4921_11AE,
-    0x0971_DA05_074D_A7BE, 0x0F1C_9008_0BAF_72CB, 0x0C16_D9A0_0959_28A2, 0x09AB_E14C_D447_53B5, 0x0F79_687A_ED3E_EC55,
-    0x0C61_2062_5765_89DD, 0x09E7_4D1B_791E_07E4, 0x0FD8_7B5F_2830_0CA0, 0x0CAD_2F7F_5359_A3B3, 0x0A24_25FF_75E1_4FC3,
-    0x081C_EB32_C4B4_3FCF, 0x0CFB_11EA_D453_994B, 0x0A62_74BB_DD0F_ADD6, 0x084E_C3C9_7DA6_24AB, 0x0D4A_D2DB_FC3D_0778,
-    0x0AA2_4249_9697_392D, 0x0881_CEA1_4545_C757, 0x0D9C_7DCE_D53C_7225, 0x0AE3_97D8_AA96_C1B7, 0x08B6_1313_BBAB_CE2C,
-    0x0DF0_1E85_F912_E37A, 0x0B26_7ED1_940F_1C61, 0x08EB_98A7_A9A5_B04E, 0x0E45_C10C_42A2_B3B0, 0x0B6B_00D6_9BB5_5C8D,
-    0x0922_6712_162A_B070, 0x0E9D_71B6_89DD_E71A,
+    0x0CCC_CCCC_CCCC_CCCC,
+    0x0A3D_70A3_D70A_3D70,
+    0x0831_26E9_78D4_FDF3,
+    0x0D1B_7175_8E21_9652,
+    0x0A7C_5AC4_71B4_7842,
+    0x0863_7BD0_5AF6_C69B,
+    0x0D6B_F94D_5E57_A42B,
+    0x0ABC_C771_1846_1CEF,
+    0x0897_05F4_136B_4A59,
+    0x0DBE_6FEC_EBDE_DD5B,
+    0x0AFE_BFF0_BCB2_4AAF,
+    0x08CB_CCC0_96F5_088C,
+    0x0E12_E134_24BB_40E1,
+    0x0B42_4DC3_5095_CD80,
+    0x0901_D7CF_73AB_0ACD,
+    0x0E69_594B_EC44_DE15,
+    0x0B87_7AA3_236A_4B44,
+    0x0939_2EE8_E921_D5D0,
+    0x0EC1_E4A7_DB69_561A,
+    0x0BCE_5086_4921_11AE,
+    0x0971_DA05_074D_A7BE,
+    0x0F1C_9008_0BAF_72CB,
+    0x0C16_D9A0_0959_28A2,
+    0x09AB_E14C_D447_53B5,
+    0x0F79_687A_ED3E_EC55,
+    0x0C61_2062_5765_89DD,
+    0x09E7_4D1B_791E_07E4,
+    0x0FD8_7B5F_2830_0CA0,
+    0x0CAD_2F7F_5359_A3B3,
+    0x0A24_25FF_75E1_4FC3,
+    0x081C_EB32_C4B4_3FCF,
+    0x0CFB_11EA_D453_994B,
+    0x0A62_74BB_DD0F_ADD6,
+    0x084E_C3C9_7DA6_24AB,
+    0x0D4A_D2DB_FC3D_0778,
+    0x0AA2_4249_9697_392D,
+    0x0881_CEA1_4545_C757,
+    0x0D9C_7DCE_D53C_7225,
+    0x0AE3_97D8_AA96_C1B7,
+    0x08B6_1313_BBAB_CE2C,
+    0x0DF0_1E85_F912_E37A,
+    0x0B26_7ED1_940F_1C61,
+    0x08EB_98A7_A9A5_B04E,
+    0x0E45_C10C_42A2_B3B0,
+    0x0B6B_00D6_9BB5_5C8D,
+    0x0922_6712_162A_B070,
+    0x0E9D_71B6_89DD_E71A,
 ];
 const NEGATIVE_SHIFTS: [i32; 47] = [
     -4, -7, -10, -14, -17, -20, -24, -27, -30, -34, -37, -40, -44, -47, -50, -54, -57, -60, -64,
@@ -104,18 +186,17 @@ pub fn match_suffix<'a>(text: &str, suffixes: &[&'a str]) -> Option<&'a str> {
     if text.is_empty() {
         return None;
     }
-    for &suffix in suffixes {
-        if !suffix.is_empty() && text.ends_with(suffix) {
-            return Some(suffix);
-        }
-    }
-    None
+    suffixes
+        .iter()
+        .find(|&&suffix| !suffix.is_empty() && text.ends_with(suffix))
+        .copied()
+        .map(|v| v as _)
 }
 
-pub fn parse_color(text: &str) -> Result<u32, ()> {
+pub fn parse_color(text: &str) -> Result<u32, ParseError> {
     let bytes = text.as_bytes();
     if bytes.is_empty() || bytes[0] != b'#' {
-        return Err(());
+        return Err(ParseError);
     }
     let mut value: u32 = 0;
     match bytes.len() {
@@ -123,7 +204,7 @@ pub fn parse_color(text: &str) -> Result<u32, ()> {
             for &b in &bytes[1..] {
                 let h = parse_hex(b);
                 if h < 0 {
-                    return Err(());
+                    return Err(ParseError);
                 }
                 let h = h as u32;
                 value = (value << 8) | (h | (h << 4));
@@ -134,7 +215,7 @@ pub fn parse_color(text: &str) -> Result<u32, ()> {
             for &b in &bytes[1..] {
                 let h = parse_hex(b);
                 if h < 0 {
-                    return Err(());
+                    return Err(ParseError);
                 }
                 let h = h as u32;
                 value = (value << 8) | (h | (h << 4));
@@ -144,7 +225,7 @@ pub fn parse_color(text: &str) -> Result<u32, ()> {
             for &b in &bytes[1..] {
                 let h = parse_hex(b);
                 if h < 0 {
-                    return Err(());
+                    return Err(ParseError);
                 }
                 value = (value << 4) | (h as u32);
             }
@@ -154,43 +235,43 @@ pub fn parse_color(text: &str) -> Result<u32, ()> {
             for &b in &bytes[1..] {
                 let h = parse_hex(b);
                 if h < 0 {
-                    return Err(());
+                    return Err(ParseError);
                 }
                 value = (value << 4) | (h as u32);
             }
         }
-        _ => return Err(()),
+        _ => return Err(ParseError),
     }
     Ok(value)
 }
 
-pub fn parse_int(text: &str) -> Result<i32, ()> {
+pub fn parse_int(text: &str) -> Result<i32, ParseError> {
     let bytes = text.as_bytes();
     let end = bytes.len();
     if end == 0 {
-        return Err(());
+        return Err(ParseError);
     }
     let mut i = 0;
     let negative = bytes[i] == b'-';
     if negative || bytes[i] == b'+' {
         i += 1;
         if i == end {
-            return Err(());
+            return Err(ParseError);
         }
     }
     if i + 1 < end && bytes[i] == b'0' && (bytes[i + 1] == b'x' || bytes[i + 1] == b'X') {
         if negative || i + 2 == end {
-            return Err(());
+            return Err(ParseError);
         }
         let mut value: u64 = 0;
         for &b in &bytes[i + 2..] {
             let h = parse_hex(b);
             if h < 0 {
-                return Err(());
+                return Err(ParseError);
             }
             value = (value << 4) + (h as u64);
             if value > 0xFFFF_FFFF {
-                return Err(());
+                return Err(ParseError);
             }
         }
         return Ok(value as u32 as i32);
@@ -199,45 +280,54 @@ pub fn parse_int(text: &str) -> Result<i32, ()> {
     let mut value: i64 = 0;
     for &b in &bytes[i..] {
         if !b.is_ascii_digit() {
-            return Err(());
+            return Err(ParseError);
         }
         value = value * 10 + (b - b'0') as i64;
         if negative {
             if -value < i32::MIN as i64 {
-                return Err(());
+                return Err(ParseError);
             }
         } else if value > i32::MAX as i64 {
-            return Err(());
+            return Err(ParseError);
         }
     }
-    Ok(if negative { -value as i32 } else { value as i32 })
+    Ok(if negative {
+        -value as i32
+    } else {
+        value as i32
+    })
 }
 
-pub fn parse_float(text: &str) -> Result<f32, ()> {
+pub fn parse_float(text: &str) -> Result<f32, ParseError> {
     let bytes = text.as_bytes();
     let end = bytes.len();
     if end == 0 {
-        return Err(());
+        return Err(ParseError);
     }
     let mut i = 0;
     let negative = bytes[i] == b'-';
     if negative || bytes[i] == b'+' {
         i += 1;
         if i == end {
-            return Err(());
+            return Err(ParseError);
         }
     }
     if i + 1 < end && bytes[i] == b'0' && (bytes[i + 1] == b'x' || bytes[i + 1] == b'X') {
         i += 2;
         if i == end {
-            return Err(());
+            return Err(ParseError);
         }
         return parse_float_hex(bytes, i, end, negative);
     }
     parse_float_dec(bytes, i, end, negative)
 }
 
-fn parse_float_dec(bytes: &[u8], start: usize, end: usize, negative: bool) -> Result<f32, ()> {
+fn parse_float_dec(
+    bytes: &[u8],
+    start: usize,
+    end: usize,
+    negative: bool,
+) -> Result<f32, ParseError> {
     let mut i = start;
     let mut significand_begin = i;
     let mut significand_start = false;
@@ -248,7 +338,7 @@ fn parse_float_dec(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
     while i < end && bytes[i] != b'e' && bytes[i] != b'E' {
         if bytes[i] == b'.' {
             if sub_integer {
-                return Err(());
+                return Err(ParseError);
             }
             sub_integer = true;
             i += 1;
@@ -260,7 +350,7 @@ fn parse_float_dec(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
             most_significant_exponent -= 1;
         }
         if !bytes[i].is_ascii_digit() {
-            return Err(());
+            return Err(ParseError);
         }
         valid_significand = true;
         if bytes[i] != b'0' && !significand_start {
@@ -270,13 +360,13 @@ fn parse_float_dec(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
         i += 1;
     }
     if !valid_significand {
-        return Err(());
+        return Err(ParseError);
     }
     let significand_end = i;
     let mut declared_exponent: i32 = 0;
     if i < end {
         if i == end - 1 {
-            return Err(());
+            return Err(ParseError);
         }
         i += 1;
         let negative_exp = bytes[i] == b'-';
@@ -285,7 +375,7 @@ fn parse_float_dec(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
         }
         while i < end {
             if !bytes[i].is_ascii_digit() {
-                return Err(());
+                return Err(ParseError);
             }
             declared_exponent = declared_exponent
                 .wrapping_mul(10)
@@ -303,7 +393,7 @@ fn parse_float_dec(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
     i = significand_begin;
     let mut significand_value = get_value_by_exponent(most_significant_exponent);
     if significand_value == 0 {
-        return Err(());
+        return Err(ParseError);
     }
     let mut base_binary_shift = get_shift_by_exponent(most_significant_exponent);
     significand_value = significand_value.wrapping_mul((bytes[i] - b'0') as u64);
@@ -346,7 +436,7 @@ fn parse_float_dec(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
         base_binary_shift += 1;
     }
     if !(SINGLE_PRECISION_EXP_MIN..=SINGLE_PRECISION_EXP_MAX).contains(&base_binary_shift) {
-        return Err(());
+        return Err(ParseError);
     }
     let mantissa =
         ((significand_value & !DEC_SIGNIFICAND_LEADING_BIT) >> DEC_SIGNIFICAND_DOWN_SHIFT) as u32;
@@ -355,7 +445,12 @@ fn parse_float_dec(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
     Ok(f32::from_bits(bits))
 }
 
-fn parse_float_hex(bytes: &[u8], start: usize, end: usize, negative: bool) -> Result<f32, ()> {
+fn parse_float_hex(
+    bytes: &[u8],
+    start: usize,
+    end: usize,
+    negative: bool,
+) -> Result<f32, ParseError> {
     let mut i = start;
     let mut current_mantissa: u32 = 0;
     let mut current_skew: i32 = 0;
@@ -368,7 +463,7 @@ fn parse_float_hex(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
         let idx_val = parse_hex(bytes[i]);
         if idx_val == -1 {
             if bytes[i] != b'.' || sub_integer {
-                return Err(());
+                return Err(ParseError);
             }
             sub_integer = true;
             i += 1;
@@ -404,12 +499,12 @@ fn parse_float_hex(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
         i += 1;
     }
     if !valid_mantissa {
-        return Err(());
+        return Err(ParseError);
     }
     let mut declared_exponent: i32 = 0;
     if i < end {
         if i == end - 1 {
-            return Err(());
+            return Err(ParseError);
         }
         i += 1;
         let negative_exp = bytes[i] == b'-';
@@ -418,7 +513,7 @@ fn parse_float_hex(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
         }
         while i < end {
             if !bytes[i].is_ascii_digit() {
-                return Err(());
+                return Err(ParseError);
             }
             declared_exponent = declared_exponent
                 .wrapping_mul(10)
@@ -451,7 +546,7 @@ fn parse_float_hex(bytes: &[u8], start: usize, end: usize, negative: bool) -> Re
         return Ok(if negative { -0.0f32 } else { 0.0f32 });
     }
     if !(SINGLE_PRECISION_EXP_MIN..=SINGLE_PRECISION_EXP_MAX).contains(&exponent) {
-        return Err(());
+        return Err(ParseError);
     }
     let biased_exp = (exponent + SINGLE_PRECISION_BIAS) as u32;
     let bits =
@@ -494,5 +589,30 @@ fn get_scalar_shift_by_value(v: u64) -> u32 {
         1
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_colors_ints_and_floats() {
+        assert_eq!(parse_color("#fff"), Ok(0xFFFF_FFFF));
+        assert_eq!(parse_color("#1234"), Ok(0x1122_3344));
+        assert_eq!(parse_color("#112233"), Ok(0xFF11_2233));
+        assert_eq!(parse_color("#80112233"), Ok(0x8011_2233));
+        assert_eq!(parse_color("112233"), Err(ParseError));
+        assert_eq!(parse_color("#12345"), Err(ParseError));
+
+        assert_eq!(parse_int("42"), Ok(42));
+        assert_eq!(parse_int("-42"), Ok(-42));
+        assert_eq!(parse_int("0xFF"), Ok(255));
+        assert_eq!(parse_int(""), Err(ParseError));
+        assert_eq!(parse_int("-0x1"), Err(ParseError));
+
+        assert_eq!(parse_float("1.5"), Ok(1.5));
+        assert_eq!(parse_float("-0.0"), Ok(-0.0));
+        assert_eq!(parse_float("not_a_float"), Err(ParseError));
     }
 }

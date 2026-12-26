@@ -162,10 +162,6 @@ impl ResOverlayable {
                 out.push_str(Self::FLAG_NAMES[i]);
             }
         }
-        if out.is_empty() {
-            None
-        } else {
-            Some(out)
-        }
+        if out.is_empty() { None } else { Some(out) }
     }
 }

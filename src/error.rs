@@ -11,10 +11,14 @@ pub enum ApktoolError {
     #[error("Input directory ({0}) was not found or was not readable.")]
     InDirNotFound(PathBuf),
 
-    #[error("Destination directory ({0}) already exists. Use -f switch if you want to overwrite it.")]
+    #[error(
+        "Destination directory ({0}) already exists. Use -f switch if you want to overwrite it."
+    )]
     OutDirExists(PathBuf),
 
-    #[error("Could not find framework resources for package of id: {0}. You must install proper framework files, see project website for more info.")]
+    #[error(
+        "Could not find framework resources for package of id: {0}. You must install proper framework files, see project website for more info."
+    )]
     FrameworkNotFound(u32),
 
     #[error("9-patch chunk not found")]

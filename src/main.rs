@@ -3,10 +3,10 @@ use std::process;
 
 use apkrs::config::{Config, DecodeAssets, DecodeResolve, DecodeResources, DecodeSources};
 use apkrs::error::ApktoolError;
-use apkrs::log::{set_level, LogLevel};
+use apkrs::log::{LogLevel, set_level};
 use apkrs::res::aapt::AaptManager;
 use apkrs::util::io::{get_file_extension, get_name_without_extension};
-use apkrs::{ApkBuilder, ApkDecoder, Framework, BAKSMALI_VERSION, SMALI_VERSION, VERSION};
+use apkrs::{ApkBuilder, ApkDecoder, BAKSMALI_VERSION, Framework, SMALI_VERSION, VERSION};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CmdKind {
@@ -123,7 +123,12 @@ fn cmd_decode(args: &[String]) -> apkrs::Result<()> {
                 res_resolve_mode = Some(next_opt_val(args, &mut i, arg, CmdKind::Decode));
             }
             "-o" | "--output" => {
-                out_dir_opt = Some(PathBuf::from(next_opt_val(args, &mut i, arg, CmdKind::Decode)));
+                out_dir_opt = Some(PathBuf::from(next_opt_val(
+                    args,
+                    &mut i,
+                    arg,
+                    CmdKind::Decode,
+                )));
             }
             "--" => {
                 positional.extend_from_slice(&args[i + 1..]);
@@ -131,15 +136,18 @@ fn cmd_decode(args: &[String]) -> apkrs::Result<()> {
             }
             s if s.starts_with('-') && s.len() > 1 => {
                 // Support combined short flags like `-rf`, `-sf`, `-fo`? Handle gracefully
-                if !s.starts_with("--") && s.len() > 2 && expand_decode_short_flags(
-                    &s[1..],
-                    &mut verbose,
-                    &mut quiet,
-                    &mut config.forced,
-                    &mut all_src,
-                    &mut no_src,
-                    &mut no_res,
-                ) {
+                if !s.starts_with("--")
+                    && s.len() > 2
+                    && expand_decode_short_flags(
+                        &s[1..],
+                        &mut verbose,
+                        &mut quiet,
+                        &mut config.forced,
+                        &mut all_src,
+                        &mut no_src,
+                        &mut no_res,
+                    )
+                {
                     // expanded
                 } else {
                     eprintln!("Unrecognized option: {s}");
@@ -263,7 +271,10 @@ fn expand_decode_short_flags(
     no_src: &mut bool,
     no_res: &mut bool,
 ) -> bool {
-    if !chars.chars().all(|c| matches!(c, 'v' | 'q' | 'f' | 'a' | 's' | 'r')) {
+    if !chars
+        .chars()
+        .all(|c| matches!(c, 'v' | 'q' | 'f' | 'a' | 's' | 'r'))
+    {
         return false;
     }
     for c in chars.chars() {
@@ -330,7 +341,12 @@ fn cmd_build(args: &[String]) -> apkrs::Result<()> {
                 aapt_opt = Some(next_opt_val(args, &mut i, arg, CmdKind::Build));
             }
             "-o" | "--output" => {
-                out_file_opt = Some(PathBuf::from(next_opt_val(args, &mut i, arg, CmdKind::Build)));
+                out_file_opt = Some(PathBuf::from(next_opt_val(
+                    args,
+                    &mut i,
+                    arg,
+                    CmdKind::Build,
+                )));
             }
             "--" => {
                 positional.extend_from_slice(&args[i + 1..]);
@@ -595,9 +611,13 @@ fn print_usage(kind: CmdKind, advanced: bool) {
 
     if kind == CmdKind::All || kind == CmdKind::Decode {
         println!("apkrs d|decode [options] <apk-file>");
-        println!(" -a,--all-src                Decode all sources in the apk (includes unknown dex files).");
+        println!(
+            " -a,--all-src                Decode all sources in the apk (includes unknown dex files)."
+        );
         println!(" -f,--force                  Force delete destination directory.");
-        println!(" -j,--jobs <num>             Set the number of jobs to execute in parallel to <num>.");
+        println!(
+            " -j,--jobs <num>             Set the number of jobs to execute in parallel to <num>."
+        );
         println!(" -l,--lib <package:file>     Use shared library <package> located in <file>.");
         println!(" -o,--output <dir>           Output decoded files to <dir>. (default: apk.out)");
         println!(" -p,--frame-path <dir>       Use framework files located in <dir>.");
@@ -605,13 +625,25 @@ fn print_usage(kind: CmdKind, advanced: bool) {
         println!(" -s,--no-src                 Do not decode sources.");
         println!(" -t,--frame-tag <tag>        Use framework files tagged with <tag>.");
         if advanced {
-            println!("    --ignore-raw-values      Ignore raw attribute values in XML resource files.");
-            println!("    --keep-broken-res        Decode resources even when invalid configs are detected.");
-            println!("    --match-original         Keep files closest to original as possible (prevents rebuild).");
+            println!(
+                "    --ignore-raw-values      Ignore raw attribute values in XML resource files."
+            );
+            println!(
+                "    --keep-broken-res        Decode resources even when invalid configs are detected."
+            );
+            println!(
+                "    --match-original         Keep files closest to original as possible (prevents rebuild)."
+            );
             println!("    --no-assets              Do not decode assets.");
-            println!("    --no-debug-info          Do not include debug info in sources (.local, .param, .line, etc.)");
-            println!("    --only-manifest          Only decode AndroidManifest.xml without resources.");
-            println!("    --res-resolve-mode <m>   Set resolve mode: 'default', 'greedy' or 'lazy'.");
+            println!(
+                "    --no-debug-info          Do not include debug info in sources (.local, .param, .line, etc.)"
+            );
+            println!(
+                "    --only-manifest          Only decode AndroidManifest.xml without resources."
+            );
+            println!(
+                "    --res-resolve-mode <m>   Set resolve mode: 'default', 'greedy' or 'lazy'."
+            );
         }
         println!();
     }
@@ -619,17 +651,31 @@ fn print_usage(kind: CmdKind, advanced: bool) {
     if kind == CmdKind::All || kind == CmdKind::Build {
         println!("apkrs b|build [options] <apk-dir>");
         println!(" -f,--force                  Skip changes detection and build all files.");
-        println!(" -j,--jobs <num>             Set the number of jobs to execute in parallel to <num>.");
+        println!(
+            " -j,--jobs <num>             Set the number of jobs to execute in parallel to <num>."
+        );
         println!(" -l,--lib <package:file>     Use shared library <package> located in <file>.");
-        println!(" -o,--output <file>          Output the built apk to <file>. (default: dist/name.apk)");
+        println!(
+            " -o,--output <file>          Output the built apk to <file>. (default: dist/name.apk)"
+        );
         println!(" -p,--frame-path <dir>       Use framework files located in <dir>.");
         if advanced {
             println!("    --aapt <file>            Use aapt2 binary located in <file>.");
-            println!("    --copy-original          Copy original AndroidManifest.xml and META-INF.");
-            println!("    --debuggable             Set android:debuggable to \"true\" in AndroidManifest.xml.");
-            println!("    --net-sec-conf           Add a generic network security configuration file.");
-            println!("    --no-apk                 Disable repacking of the built files into a new apk.");
-            println!("    --no-crunch              Disable crunching of resource files during the build step.");
+            println!(
+                "    --copy-original          Copy original AndroidManifest.xml and META-INF."
+            );
+            println!(
+                "    --debuggable             Set android:debuggable to \"true\" in AndroidManifest.xml."
+            );
+            println!(
+                "    --net-sec-conf           Add a generic network security configuration file."
+            );
+            println!(
+                "    --no-apk                 Disable repacking of the built files into a new apk."
+            );
+            println!(
+                "    --no-crunch              Disable crunching of resource files during the build step."
+            );
         }
         println!();
     }

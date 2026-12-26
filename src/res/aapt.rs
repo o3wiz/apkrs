@@ -1,7 +1,10 @@
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+
+use parking_lot::Mutex;
 
 use crate::config::Config;
 use crate::error::{ApktoolError, Result};
@@ -11,14 +14,21 @@ use crate::meta::ApkInfo;
 use crate::res::framework::Framework;
 use crate::res::table::{APP_PACKAGE_ID, SYS_PACKAGE_ID};
 
-#[cfg(target_os = "macos")]
+#[cfg(all(
+    target_os = "macos",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 static EMBEDDED_AAPT2: &[u8] = include_bytes!("../../prebuilt/macosx/aapt2");
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 static EMBEDDED_AAPT2: &[u8] = include_bytes!("../../prebuilt/linux/aapt2");
-#[cfg(target_os = "windows")]
+#[cfg(all(
+    target_os = "windows",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 static EMBEDDED_AAPT2: &[u8] = include_bytes!("../../prebuilt/windows/aapt2.exe");
 
 static CACHED_AAPT2_PATH: OnceLock<PathBuf> = OnceLock::new();
+static AAPT2_EXTRACT_LOCK: Mutex<()> = Mutex::new(());
 
 pub struct AaptManager;
 
@@ -27,13 +37,13 @@ impl AaptManager {
         "aapt2"
     }
 
-    /// Extracts the embedded `aapt2` binary ONCE into a version+hash-keyed path in the OS temp dir,
-    /// avoiding Java Apktool's expensive 9.6MB copy on every single invocation!
+    /// Extracts the embedded `aapt2` binary once into a content-hashed path in the OS temp dir,
+    /// avoiding repeated multi-megabyte copies while remaining safe across threads and processes.
     pub fn get_binary_file() -> Result<PathBuf> {
-        if let Some(p) = CACHED_AAPT2_PATH.get() {
-            if p.is_file() {
-                return Ok(p.clone());
-            }
+        if let Some(p) = CACHED_AAPT2_PATH.get()
+            && p.is_file()
+        {
+            return Ok(p.clone());
         }
 
         #[cfg(not(target_pointer_width = "64"))]
@@ -41,33 +51,73 @@ impl AaptManager {
             "aapt2 binaries are not available for 32-bit platforms.",
         ));
 
-        #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
+        #[cfg(not(any(
+            all(
+                target_os = "macos",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ),
+            all(target_os = "linux", target_arch = "x86_64"),
+            all(
+                target_os = "windows",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            )
+        )))]
         return Err(ApktoolError::msg(format!(
-            "Could not identify platform: {}",
-            std::env::consts::OS
+            "No embedded aapt2 binary for platform {}/{}",
+            std::env::consts::OS,
+            std::env::consts::ARCH
         )));
 
-        #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+        #[cfg(any(
+            all(
+                target_os = "macos",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            ),
+            all(target_os = "linux", target_arch = "x86_64"),
+            all(
+                target_os = "windows",
+                any(target_arch = "x86_64", target_arch = "aarch64")
+            )
+        ))]
         {
+            let _guard = AAPT2_EXTRACT_LOCK.lock();
+            if let Some(p) = CACHED_AAPT2_PATH.get()
+                && p.is_file()
+            {
+                return Ok(p.clone());
+            }
+
             let mut sha = sha1_smol::Sha1::new();
             sha.update(EMBEDDED_AAPT2);
             let digest = sha.digest().to_string();
             let short_hash = &digest[..12];
             let ext = if cfg!(windows) { ".exe" } else { "" };
-            let dest = std::env::temp_dir().join(format!("apkrs_aapt2_{short_hash}{ext}"));
+            let tmp_dir = std::env::temp_dir();
+            let dest = tmp_dir.join(format!("apkrs_aapt2_{short_hash}{ext}"));
+            let expected_len = EMBEDDED_AAPT2.len() as u64;
 
-            if !dest.is_file()
-                || fs::metadata(&dest).map(|m| m.len()).unwrap_or(0) != EMBEDDED_AAPT2.len() as u64
-            {
-                let tmp = std::env::temp_dir().join(format!(
-                    "apkrs_aapt2_{short_hash}_{}.tmp{ext}",
-                    std::process::id()
-                ));
-                fs::write(&tmp, EMBEDDED_AAPT2)?;
-                Self::set_executable(&tmp)?;
-                // Atomic rename (on Windows, remove existing if needed).
-                if fs::rename(&tmp, &dest).is_err() {
-                    let _ = fs::remove_file(&tmp);
+            let needs_write = !dest.is_file()
+                || fs::metadata(&dest).map(|m| m.len()).unwrap_or(0) != expected_len;
+            if needs_write {
+                let mut tmp = tempfile::Builder::new()
+                    .prefix(&format!("apkrs_aapt2_{short_hash}_"))
+                    .suffix(ext)
+                    .tempfile_in(&tmp_dir)?;
+                tmp.write_all(EMBEDDED_AAPT2)?;
+                tmp.flush()?;
+                Self::set_executable(tmp.path())?;
+                // Close the write handle before persisting to prevent ETXTBSY on Linux
+                // and sharing violations on Windows.
+                let temp_path = tmp.into_temp_path();
+                match temp_path.persist_noclobber(&dest) {
+                    Ok(()) => {}
+                    Err(err) => {
+                        let existing_ok = dest.is_file()
+                            && fs::metadata(&dest).map(|m| m.len()).unwrap_or(0) == expected_len;
+                        if !existing_ok {
+                            err.path.persist(&dest).map_err(|e| e.error)?;
+                        }
+                    }
                 }
             }
             Self::set_executable(&dest)?;
@@ -301,13 +351,10 @@ impl<'a> AaptInvoker<'a> {
 }
 
 fn run_command(bin: &Path, args: &[String]) -> Result<()> {
-    let output = Command::new(bin).args(args).output().map_err(|e| {
-        ApktoolError::msg(format!(
-            "Could not execute {}: {}",
-            bin.display(),
-            e
-        ))
-    })?;
+    let output = Command::new(bin)
+        .args(args)
+        .output()
+        .map_err(|e| ApktoolError::msg(format!("Could not execute {}: {}", bin.display(), e)))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -324,4 +371,41 @@ fn run_command(bin: &Path, args: &[String]) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_aapt_version_strings() {
+        assert_eq!(
+            AaptManager::version_from_string("Android Asset Packaging Tool (aapt) 2.20-eng.202612")
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            AaptManager::version_from_string("Android Asset Packaging Tool (aapt) 2:19").unwrap(),
+            2
+        );
+        assert_eq!(
+            AaptManager::version_from_string("Android Asset Packaging Tool, v0.2").unwrap(),
+            1
+        );
+        assert!(AaptManager::version_from_string("unknown tool 1.0").is_err());
+    }
+
+    #[test]
+    fn concurrent_embedded_aapt2_extraction_succeeds() {
+        let handles: Vec<_> = (0..4)
+            .map(|_| std::thread::spawn(AaptManager::get_binary_file))
+            .collect();
+        let mut paths = Vec::new();
+        for handle in handles {
+            let path = handle.join().unwrap().unwrap();
+            assert!(path.is_file());
+            paths.push(path);
+        }
+        assert!(paths.windows(2).all(|w| w[0] == w[1]));
+    }
 }

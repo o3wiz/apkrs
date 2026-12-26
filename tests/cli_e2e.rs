@@ -1,15 +1,11 @@
+mod common;
+
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
+use common::fixture as res;
 use tempfile::TempDir;
-
-const APKTOOL_TEST_RESOURCES: &str =
-    "/Users/danielaviv/dev/projects/Apktool/brut.apktool/apktool-lib/src/test/resources";
-
-fn res(rel: &str) -> PathBuf {
-    Path::new(APKTOOL_TEST_RESOURCES).join(rel)
-}
 
 fn apkrs_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_apkrs"))
@@ -17,12 +13,17 @@ fn apkrs_bin() -> PathBuf {
 
 #[test]
 fn cli_version_and_help_commands() {
-    let out = Command::new(apkrs_bin())
-        .arg("version")
-        .output()
-        .expect("run apkrs version");
-    assert!(out.status.success());
-    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "3.1.0");
+    for flag in ["v", "version", "-version", "--version", "-V"] {
+        let out = Command::new(apkrs_bin())
+            .arg(flag)
+            .output()
+            .expect("run apkrs version");
+        assert!(out.status.success(), "{flag} failed");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            env!("CARGO_PKG_VERSION")
+        );
+    }
 
     for sub in ["help", "d", "b", "if", "cf", "lf", "pr"] {
         let mut cmd = Command::new(apkrs_bin());
@@ -38,10 +39,39 @@ fn cli_version_and_help_commands() {
 }
 
 #[test]
+fn cli_invalid_arguments_exit_with_error() {
+    let cases: &[(&[&str], &str)] = &[
+        (&["unknown-cmd"], "Unrecognized command"),
+        (&["d"], "Input apk file was not specified"),
+        (&["d", "--unknown-flag", "a.apk"], "Unrecognized option"),
+        (&["d", "-j", "notanumber", "a.apk"], "Invalid value"),
+        (&["b", "--unknown-flag"], "Unrecognized option"),
+        (&["if"], "Input apk file was not specified"),
+        (&["pr"], "Input arsc file was not specified"),
+    ];
+
+    for (args, expected_stderr) in cases {
+        let out = Command::new(apkrs_bin())
+            .args(*args)
+            .output()
+            .expect("run apkrs with invalid args");
+        assert!(
+            !out.status.success(),
+            "expected failure for args {args:?}, got success"
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains(expected_stderr),
+            "expected stderr containing {expected_stderr:?} for {args:?}, got: {stderr}"
+        );
+    }
+}
+
+#[test]
 fn cli_decode_build_flags_and_double_roundtrip() {
     let tmp = TempDir::new().unwrap();
     let fw_dir = tmp.path().join("fw");
-    let apk = res("issue1994/issue1994.apk");
+    let apk = res("issue636/issue636.apk");
 
     // 1. Decode with --no-debug-info, -j 4, -p fw_dir, -o out1
     let out1 = tmp.path().join("out1");
@@ -238,7 +268,10 @@ fn cli_shared_library_flag_and_conflict_warnings() {
     let client_apk = res("shared_library/client.apk");
     let out_dir = tmp.path().join("client_out");
 
-    let lib_arg = format!("com.google.android.test.shared_library:{}", lib_apk.display());
+    let lib_arg = format!(
+        "com.google.android.test.shared_library:{}",
+        lib_apk.display()
+    );
     let st = Command::new(apkrs_bin())
         .args([
             "d",

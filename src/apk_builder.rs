@@ -13,7 +13,7 @@ use crate::log_i;
 use crate::log_w;
 use crate::meta::{ApkInfo, SDK_NOUGAT};
 use crate::res::aapt::{AaptInvoker, AaptManager};
-use crate::res::chunk::{ResChunkHeader, RES_XML_TYPE};
+use crate::res::chunk::{RES_XML_TYPE, ResChunkHeader};
 use crate::res::xml_utils::{
     inject_debuggable_attribute, inject_network_security_config, inject_uses_sdk_tag,
     inject_version_attributes, replace_references_in_attributes,
@@ -101,13 +101,12 @@ impl ApkBuilder {
         // Copy raw .dex files
         let mut dex_files: FxHashSet<String> = FxHashSet::default();
         for p in &entries {
-            if p.is_file() {
-                if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                    if name.ends_with(".dex") {
-                        self.copy_raw_file(p)?;
-                        dex_files.insert(name.to_string());
-                    }
-                }
+            if p.is_file()
+                && let Some(name) = p.file_name().and_then(|n| n.to_str())
+                && name.ends_with(".dex")
+            {
+                self.copy_raw_file(p)?;
+                dex_files.insert(name.to_string());
             }
         }
 
@@ -232,8 +231,8 @@ impl ApkBuilder {
             AaptManager::binary_name()
         );
 
-        let tmp_file = tempfile::Builder::new().prefix("APKTOOL").tempfile()?;
-        let tmp_path = tmp_file.path().to_path_buf();
+        let tmp_dir = tempfile::Builder::new().prefix("apkrs_aapt_").tempdir()?;
+        let tmp_path = tmp_dir.path().join("resources.apk");
         if out_manifest.exists() {
             fs::remove_file(&out_manifest)?;
         }
@@ -278,17 +277,16 @@ impl ApkBuilder {
             log_i!("Adding permissive network security config in manifest...");
             inject_network_security_config(&tmp_manifest, &self.apk_dir)?;
             if apk_info.sdk_info.target_sdk_version_int()? < SDK_NOUGAT {
-                log_w!("Target SDK version is lower than 24, Network Security Configuration might be ignored!");
+                log_w!(
+                    "Target SDK version is lower than 24, Network Security Configuration might be ignored!"
+                );
             }
         }
 
-        log_i!(
-            "Building resources with {}...",
-            AaptManager::binary_name()
-        );
+        log_i!("Building resources with {}...", AaptManager::binary_name());
 
-        let tmp_file = tempfile::Builder::new().prefix("APKTOOL").tempfile()?;
-        let tmp_path = tmp_file.path().to_path_buf();
+        let tmp_dir = tempfile::Builder::new().prefix("apkrs_aapt_").tempdir()?;
+        let tmp_path = tmp_dir.path().join("resources.apk");
 
         if out_manifest.exists() {
             fs::remove_file(&out_manifest)?;

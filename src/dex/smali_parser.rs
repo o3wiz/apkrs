@@ -1,13 +1,13 @@
 use crate::dex::mutf8::encode_utf16_to_mutf8;
 use crate::dex::opcodes::{
-    opcode_by_name, parse_access_flag, parse_method_handle_type, InstrFormat, RefType, ACC_STATIC,
-    OPCODES,
+    ACC_STATIC, InstrFormat, OPCODES, RefType, opcode_by_name, parse_access_flag,
+    parse_method_handle_type,
 };
 use crate::dex::reader::{VISIBILITY_BUILD, VISIBILITY_RUNTIME, VISIBILITY_SYSTEM};
 use crate::dex::smali_ast::{
-    split_param_types, CallSiteRef, FieldRef, InstrOperand, MethodBodyItem, MethodHandleRef,
-    MethodHandleTarget, MethodRef, ProtoRef, RegRef, RegisterSpec, SmaliAnnotation, SmaliClass,
-    SmaliField, SmaliInstr, SmaliMethod, SmaliParam, SmaliSubAnnotation, SmaliValue,
+    CallSiteRef, FieldRef, InstrOperand, MethodBodyItem, MethodHandleRef, MethodHandleTarget,
+    MethodRef, ProtoRef, RegRef, RegisterSpec, SmaliAnnotation, SmaliClass, SmaliField, SmaliInstr,
+    SmaliMethod, SmaliParam, SmaliSubAnnotation, SmaliValue, split_param_types,
 };
 use crate::error::{ApktoolError, Result};
 
@@ -251,11 +251,11 @@ impl<'a> Parser<'a> {
             let save = self.pos;
             let save_line = self.line;
             let w = self.read_word();
-            if self.peek() != Some(b':') {
-                if let Some(f) = parse_access_flag(w) {
-                    flags |= f;
-                    continue;
-                }
+            if self.peek() != Some(b':')
+                && let Some(f) = parse_access_flag(w)
+            {
+                flags |= f;
+                continue;
             }
             self.pos = save;
             self.line = save_line;
@@ -310,11 +310,11 @@ impl<'a> Parser<'a> {
             let save = self.pos;
             let save_line = self.line;
             let w = self.read_word();
-            if self.peek() != Some(b'(') {
-                if let Some(f) = parse_access_flag(w) {
-                    flags |= f;
-                    continue;
-                }
+            if self.peek() != Some(b'(')
+                && let Some(f) = parse_access_flag(w)
+            {
+                flags |= f;
+                continue;
             }
             self.pos = save;
             self.line = save_line;
@@ -355,7 +355,9 @@ impl<'a> Parser<'a> {
                             items.push(MethodBodyItem::EndLocal(reg));
                         }
                         other => {
-                            return Err(self.err(format!("Unexpected '.end {other}' inside method")));
+                            return Err(
+                                self.err(format!("Unexpected '.end {other}' inside method"))
+                            );
                         }
                     }
                 }
@@ -510,7 +512,9 @@ impl<'a> Parser<'a> {
                 ".restart" => {
                     let kind = self.read_word();
                     if kind != "local" {
-                        return Err(self.err(format!("Expected '.restart local', found '.restart {kind}'")));
+                        return Err(self.err(format!(
+                            "Expected '.restart local', found '.restart {kind}'"
+                        )));
                     }
                     let reg = self.parse_register()?;
                     items.push(MethodBodyItem::RestartLocal(reg));
@@ -545,7 +549,9 @@ impl<'a> Parser<'a> {
                             let _ = self.read_word();
                             let k = self.read_word();
                             if k != "packed-switch" {
-                                return Err(self.err(format!("Expected '.end packed-switch', found '.end {k}'")));
+                                return Err(self.err(format!(
+                                    "Expected '.end packed-switch', found '.end {k}'"
+                                )));
                             }
                             break;
                         }
@@ -562,7 +568,9 @@ impl<'a> Parser<'a> {
                             let _ = self.read_word();
                             let k = self.read_word();
                             if k != "sparse-switch" {
-                                return Err(self.err(format!("Expected '.end sparse-switch', found '.end {k}'")));
+                                return Err(self.err(format!(
+                                    "Expected '.end sparse-switch', found '.end {k}'"
+                                )));
                             }
                             break;
                         }
@@ -587,7 +595,8 @@ impl<'a> Parser<'a> {
                             let _ = self.read_word();
                             let k = self.read_word();
                             if k != "array-data" {
-                                return Err(self.err(format!("Expected '.end array-data', found '.end {k}'")));
+                                return Err(self
+                                    .err(format!("Expected '.end array-data', found '.end {k}'")));
                             }
                             break;
                         }
@@ -642,12 +651,20 @@ impl<'a> Parser<'a> {
             out.extend_from_slice(&v.to_le_bytes());
             return Ok(());
         }
-        if (last == b'f' || last == b'F') && !w.starts_with("0x") && !w.starts_with("-0x") && !w.starts_with("+0x") {
+        if (last == b'f' || last == b'F')
+            && !w.starts_with("0x")
+            && !w.starts_with("-0x")
+            && !w.starts_with("+0x")
+        {
             let f = parse_float_str(&w[..w.len() - 1]).map_err(|m| self.err(m))?;
             out.extend_from_slice(&f.to_bits().to_le_bytes());
             return Ok(());
         }
-        if (last == b'd' || last == b'D') && !w.starts_with("0x") && !w.starts_with("-0x") && !w.starts_with("+0x") {
+        if (last == b'd' || last == b'D')
+            && !w.starts_with("0x")
+            && !w.starts_with("-0x")
+            && !w.starts_with("+0x")
+        {
             let d = parse_double_str(&w[..w.len() - 1]).map_err(|m| self.err(m))?;
             out.extend_from_slice(&d.to_bits().to_le_bytes());
             return Ok(());
@@ -678,7 +695,9 @@ impl<'a> Parser<'a> {
 
     fn parse_instruction(&mut self, mnemonic: &str) -> Result<SmaliInstr> {
         let Some(op) = opcode_by_name(mnemonic) else {
-            return Err(self.err(format!("Unknown smali instruction or directive: {mnemonic}")));
+            return Err(self.err(format!(
+                "Unknown smali instruction or directive: {mnemonic}"
+            )));
         };
         let info = &OPCODES[op as usize];
         let operand = match info.format {
@@ -698,7 +717,11 @@ impl<'a> Parser<'a> {
                 let r3 = self.parse_register()?;
                 InstrOperand::Reg3(r1, r2, r3)
             }
-            InstrFormat::F11n | InstrFormat::F21s | InstrFormat::F21h | InstrFormat::F31i | InstrFormat::F51l => {
+            InstrFormat::F11n
+            | InstrFormat::F21s
+            | InstrFormat::F21h
+            | InstrFormat::F31i
+            | InstrFormat::F51l => {
                 let r1 = self.parse_register()?;
                 self.consume_comma()?;
                 let lit = self.parse_const_literal(op)?;
@@ -813,20 +836,31 @@ impl<'a> Parser<'a> {
             return Ok(self.parse_char_literal()? as i64);
         }
         let w = self.read_word();
-        let is_wide = matches!(opcode, 0x16 | 0x17 | 0x18 | 0x19);
+        let is_wide = matches!(opcode, 0x16..=0x19);
         let bytes = w.as_bytes();
         if bytes.is_empty() {
             return Err(self.err("Expected numeric literal"));
         }
         let last = bytes[bytes.len() - 1];
-        let is_hex = w.starts_with("0x") || w.starts_with("-0x") || w.starts_with("+0x")
-            || w.starts_with("0X") || w.starts_with("-0X") || w.starts_with("+0X");
+        let is_hex = w.starts_with("0x")
+            || w.starts_with("-0x")
+            || w.starts_with("+0x")
+            || w.starts_with("0X")
+            || w.starts_with("-0X")
+            || w.starts_with("+0X");
 
         if !is_hex && (last == b'f' || last == b'F') {
             let f = parse_float_str(&w[..w.len() - 1]).map_err(|m| self.err(m))?;
             return Ok(f.to_bits() as i32 as i64);
         }
-        if !is_hex && (last == b'd' || last == b'D' || w.contains('.') || w == "NaN" || w == "Infinity" || w == "-Infinity") {
+        if !is_hex
+            && (last == b'd'
+                || last == b'D'
+                || w.contains('.')
+                || w == "NaN"
+                || w == "Infinity"
+                || w == "-Infinity")
+        {
             let d = parse_double_str(w.trim_end_matches(['d', 'D'])).map_err(|m| self.err(m))?;
             if is_wide {
                 return Ok(d.to_bits() as i64);
@@ -1211,7 +1245,9 @@ impl<'a> Parser<'a> {
                 match dir {
                     ".enum" => Ok(SmaliValue::Enum(self.parse_field_ref()?)),
                     ".subannotation" => Ok(SmaliValue::Annotation(self.parse_subannotation()?)),
-                    other => Err(self.err(format!("Unexpected directive in encoded value: {other}"))),
+                    other => {
+                        Err(self.err(format!("Unexpected directive in encoded value: {other}")))
+                    }
                 }
             }
             _ => {
@@ -1238,12 +1274,12 @@ impl<'a> Parser<'a> {
                 }
 
                 // Check method handle (e.g. invoke-static@...)
-                if let Some(at_pos) = w.find('@') {
-                    if parse_method_handle_type(&w[..at_pos]).is_some() {
-                        self.pos = save;
-                        self.line = save_line;
-                        return Ok(SmaliValue::MethodHandle(self.parse_method_handle_ref()?));
-                    }
+                if let Some(at_pos) = w.find('@')
+                    && parse_method_handle_type(&w[..at_pos]).is_some()
+                {
+                    self.pos = save;
+                    self.line = save_line;
+                    return Ok(SmaliValue::MethodHandle(self.parse_method_handle_ref()?));
                 }
 
                 // Check type / field / method reference
@@ -1331,7 +1367,13 @@ impl<'a> Parser<'a> {
                     let f = parse_float_str(&w[..w.len() - 1]).map_err(|m| self.err(m))?;
                     return Ok(SmaliValue::Float(f));
                 }
-                if !is_hex && (last == b'd' || last == b'D' || w.contains('.') || w.contains('e') || w.contains('E')) {
+                if !is_hex
+                    && (last == b'd'
+                        || last == b'D'
+                        || w.contains('.')
+                        || w.contains('e')
+                        || w.contains('E'))
+                {
                     let clean = w.trim_end_matches(['d', 'D']);
                     let d = parse_double_str(clean).map_err(|m| self.err(m))?;
                     return Ok(SmaliValue::Double(d));

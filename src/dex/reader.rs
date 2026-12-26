@@ -291,14 +291,15 @@ impl<'a> DexFile<'a> {
         let class_defs_size = read_u32(data, header_off + 96);
         let class_defs_off = read_u32(data, header_off + 100);
 
-        let (container_size, header_offset) = if version >= 41 && header_size >= 0x78 && header_off + 0x78 <= data.len() {
-            (
-                read_u32(data, header_off + 112),
-                read_u32(data, header_off + 116),
-            )
-        } else {
-            (file_size, header_off as u32)
-        };
+        let (container_size, header_offset) =
+            if version >= 41 && header_size >= 0x78 && header_off + 0x78 <= data.len() {
+                (
+                    read_u32(data, header_off + 112),
+                    read_u32(data, header_off + 116),
+                )
+            } else {
+                (file_size, header_off as u32)
+            };
 
         // Locate call_site_ids & method_handles from map_list if present
         let mut call_site_ids_size = 0;
@@ -562,13 +563,17 @@ impl<'a> DexFile<'a> {
         }
         let mut pos = off as usize;
         let static_fields_size = read_uleb128(self.data, &mut pos)
-            .ok_or_else(|| ApktoolError::msg("Truncated class_data"))? as usize;
+            .ok_or_else(|| ApktoolError::msg("Truncated class_data"))?
+            as usize;
         let instance_fields_size = read_uleb128(self.data, &mut pos)
-            .ok_or_else(|| ApktoolError::msg("Truncated class_data"))? as usize;
+            .ok_or_else(|| ApktoolError::msg("Truncated class_data"))?
+            as usize;
         let direct_methods_size = read_uleb128(self.data, &mut pos)
-            .ok_or_else(|| ApktoolError::msg("Truncated class_data"))? as usize;
+            .ok_or_else(|| ApktoolError::msg("Truncated class_data"))?
+            as usize;
         let virtual_methods_size = read_uleb128(self.data, &mut pos)
-            .ok_or_else(|| ApktoolError::msg("Truncated class_data"))? as usize;
+            .ok_or_else(|| ApktoolError::msg("Truncated class_data"))?
+            as usize;
 
         let read_fields = |count: usize, pos: &mut usize| -> Result<Vec<EncodedField>> {
             let mut out = Vec::with_capacity(count);
@@ -638,7 +643,7 @@ impl<'a> DexFile<'a> {
             return Err(ApktoolError::msg("Truncated code_item insns"));
         }
         let mut insns = Vec::with_capacity(insns_size);
-        for chunk in self.data[insns_start..insns_end].chunks_exact(2) {
+        for chunk in self.data[insns_start..insns_end].as_chunks::<2>().0 {
             insns.push(u16::from_le_bytes([chunk[0], chunk[1]]));
         }
 
@@ -820,7 +825,8 @@ impl<'a> DexFile<'a> {
 
     fn parse_encoded_array(&self, pos: &mut usize) -> Result<Vec<EncodedValue>> {
         let size = read_uleb128(self.data, pos)
-            .ok_or_else(|| ApktoolError::msg("Truncated encoded_array"))? as usize;
+            .ok_or_else(|| ApktoolError::msg("Truncated encoded_array"))?
+            as usize;
         let mut vals = Vec::with_capacity(size);
         for _ in 0..size {
             vals.push(self.parse_encoded_value(pos)?);
@@ -832,7 +838,8 @@ impl<'a> DexFile<'a> {
         let type_idx = read_uleb128(self.data, pos)
             .ok_or_else(|| ApktoolError::msg("Truncated encoded_annotation"))?;
         let size = read_uleb128(self.data, pos)
-            .ok_or_else(|| ApktoolError::msg("Truncated encoded_annotation"))? as usize;
+            .ok_or_else(|| ApktoolError::msg("Truncated encoded_annotation"))?
+            as usize;
         let mut elements = Vec::with_capacity(size);
         for _ in 0..size {
             let name_idx = read_uleb128(self.data, pos)

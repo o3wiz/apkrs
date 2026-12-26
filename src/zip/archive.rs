@@ -82,7 +82,11 @@ unsafe impl Send for ZipArchive {}
 impl ZipArchive {
     pub fn open(path: &Path) -> Result<Self> {
         let file = File::open(path).map_err(|e| {
-            ApktoolError::msg(format!("Could not open apk file: {}: {}", path.display(), e))
+            ApktoolError::msg(format!(
+                "Could not open apk file: {}: {}",
+                path.display(),
+                e
+            ))
         })?;
         let len = file.metadata()?.len();
         if len < 22 {
@@ -161,9 +165,7 @@ impl ZipArchive {
         if prefix.is_empty() {
             return !self.entries.is_empty();
         }
-        let idx = self
-            .entries
-            .partition_point(|e| e.name.as_str() < prefix);
+        let idx = self.entries.partition_point(|e| e.name.as_str() < prefix);
         idx < self.entries.len() && self.entries[idx].name.starts_with(prefix)
     }
 
@@ -171,9 +173,7 @@ impl ZipArchive {
         if prefix.is_empty() {
             return &self.entries;
         }
-        let start = self
-            .entries
-            .partition_point(|e| e.name.as_str() < prefix);
+        let start = self.entries.partition_point(|e| e.name.as_str() < prefix);
         let mut end = start;
         while end < self.entries.len() && self.entries[end].name.starts_with(prefix) {
             end += 1;
@@ -204,9 +204,9 @@ impl ZipArchive {
         let extra_len = read_u16_le(data, lfh + 28) as usize;
         let data_start = lfh + 30 + name_len + extra_len;
         let comp_size = entry.compressed_size as usize;
-        let data_end = data_start.checked_add(comp_size).ok_or_else(|| {
-            ApktoolError::msg(format!("ZIP entry size overflow: {}", entry.name))
-        })?;
+        let data_end = data_start
+            .checked_add(comp_size)
+            .ok_or_else(|| ApktoolError::msg(format!("ZIP entry size overflow: {}", entry.name)))?;
         if data_end > data.len() {
             return Err(ApktoolError::msg(format!(
                 "ZIP entry data truncated: {}",
@@ -222,10 +222,7 @@ impl ZipArchive {
                 let cap = (entry.uncompressed_size as usize).min(64 * 1024 * 1024);
                 let mut out = Vec::with_capacity(cap);
                 decoder.read_to_end(&mut out).map_err(|e| {
-                    ApktoolError::msg(format!(
-                        "Failed to inflate ZIP entry {}: {}",
-                        entry.name, e
-                    ))
+                    ApktoolError::msg(format!("Failed to inflate ZIP entry {}: {}", entry.name, e))
                 })?;
                 Ok(Cow::Owned(out))
             }
@@ -321,8 +318,8 @@ fn find_eocd(data: &[u8]) -> Option<usize> {
 }
 
 fn parse_central_directory(data: &[u8]) -> Result<(Vec<ZipEntryMeta>, FxHashMap<String, usize>)> {
-    let eocd_pos = find_eocd(data)
-        .ok_or_else(|| ApktoolError::msg("Invalid ZIP archive: EOCD not found"))?;
+    let eocd_pos =
+        find_eocd(data).ok_or_else(|| ApktoolError::msg("Invalid ZIP archive: EOCD not found"))?;
 
     let mut total_entries = read_u16_le(data, eocd_pos + 10) as u64;
     let mut cd_size = read_u32_le(data, eocd_pos + 12) as u64;
@@ -436,8 +433,7 @@ fn parse_central_directory(data: &[u8]) -> Result<(Vec<ZipEntryMeta>, FxHashMap<
     let mut entries: Vec<ZipEntryMeta> = dedup.into_values().collect();
     entries.sort_unstable_by(|a, b| a.name.cmp(&b.name));
 
-    let mut by_name =
-        FxHashMap::with_capacity_and_hasher(entries.len(), Default::default());
+    let mut by_name = FxHashMap::with_capacity_and_hasher(entries.len(), Default::default());
     for (idx, e) in entries.iter().enumerate() {
         by_name.insert(e.name.clone(), idx);
     }

@@ -96,7 +96,11 @@ impl ResStringPool {
         self.string_to_index = OnceLock::new();
     }
 
-    pub fn parse(&mut self, parser: &ResChunkPullParser, reader: &mut ByteReader<'_>) -> io::Result<()> {
+    pub fn parse(
+        &mut self,
+        parser: &ResChunkPullParser,
+        reader: &mut ByteReader<'_>,
+    ) -> io::Result<()> {
         self.reset();
 
         let string_count = reader.read_u32_le()? as usize;
@@ -117,10 +121,16 @@ impl ResStringPool {
         let chunk_start = parser.chunk_start();
         let chunk_size = parser.chunk_size();
 
-        self.string_offsets =
-            read_u32_array_safe(reader, string_count, chunk_start.saturating_add(strings_offset))?;
-        self.style_offsets =
-            read_u32_array_safe(reader, style_count, chunk_start.saturating_add(styles_offset))?;
+        self.string_offsets = read_u32_array_safe(
+            reader,
+            string_count,
+            chunk_start.saturating_add(strings_offset),
+        )?;
+        self.style_offsets = read_u32_array_safe(
+            reader,
+            style_count,
+            chunk_start.saturating_add(styles_offset),
+        )?;
 
         let mut size = chunk_size.saturating_sub(strings_offset);
         if style_count > 0 {
@@ -141,7 +151,9 @@ impl ResStringPool {
         }
 
         self.is_utf8 = (flags & UTF8_FLAG) != 0;
-        self.decoded_cache = (0..self.string_offsets.len()).map(|_| OnceLock::new()).collect();
+        self.decoded_cache = (0..self.string_offsets.len())
+            .map(|_| OnceLock::new())
+            .collect();
         self.is_loaded = true;
         Ok(())
     }
@@ -168,14 +180,18 @@ impl ResStringPool {
                 // Span indices are UTF-16 code unit indices (matching Android & Java String.length()).
                 let utf16_len: usize = s.encode_utf16().count();
                 let mut spans = Vec::with_capacity(triplets.len() / 3);
-                for chunk in triplets.chunks_exact(3) {
+                for chunk in triplets.as_chunks::<3>().0 {
                     let tag = match self.get_string(chunk[0]) {
                         Some(t) => t.to_string(),
                         None => continue,
                     };
                     let first = chunk[1];
                     let last = chunk[2];
-                    if first < 0 || (first as usize) > utf16_len || last < 0 || (last as usize) > utf16_len {
+                    if first < 0
+                        || (first as usize) > utf16_len
+                        || last < 0
+                        || (last as usize) > utf16_len
+                    {
                         continue;
                     }
                     spans.push(Span {
@@ -238,12 +254,18 @@ impl ResStringPool {
         }
         let slice = &self.strings[offset..offset + length];
         if !self.is_utf8 {
-            if length % 2 != 0 {
-                log_w!("Failed to decode UTF-16 string at offset {} of length {}", offset, length);
+            if !length.is_multiple_of(2) {
+                log_w!(
+                    "Failed to decode UTF-16 string at offset {} of length {}",
+                    offset,
+                    length
+                );
                 return None;
             }
             let units: Vec<u16> = slice
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|c| u16::from_le_bytes([c[0], c[1]]))
                 .collect();
             match String::from_utf16(&units) {

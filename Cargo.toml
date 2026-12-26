@@ -2,8 +2,14 @@
 name = "apkrs"
 version = "3.1.0"
 edition = "2024"
+rust-version = "1.95"
 description = "A fast, full-featured pure-Rust clone of Apktool"
 license = "Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/o3wiz/apkrs"
+keywords = ["apk", "android", "apktool", "smali", "reverse-engineering"]
+categories = ["command-line-utilities", "development-tools"]
+default-run = "apkrs"
 
 [lib]
 name = "apkrs"

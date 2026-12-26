@@ -2,8 +2,8 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use flate2::write::DeflateEncoder;
 use flate2::Compression;
+use flate2::write::DeflateEncoder;
 use rayon::prelude::*;
 
 use crate::error::Result;
@@ -83,17 +83,19 @@ impl ZipWriter {
             if batch.is_empty() {
                 break;
             }
-            let prepared: Result<Vec<PreparedEntry>> = batch
-                .into_par_iter()
-                .map(prepare_entry)
-                .collect();
+            let prepared: Result<Vec<PreparedEntry>> =
+                batch.into_par_iter().map(prepare_entry).collect();
             let prepared = prepared?;
 
             for entry in prepared {
                 let comp_size = entry.payload.len() as u32;
                 let name_bytes = entry.name.as_bytes();
                 let name_len = name_bytes.len() as u16;
-                let version_needed: u16 = if entry.method == METHOD_DEFLATED { 20 } else { 10 };
+                let version_needed: u16 = if entry.method == METHOD_DEFLATED {
+                    20
+                } else {
+                    10
+                };
 
                 let local_offset = offset as u32;
 
@@ -135,7 +137,11 @@ impl ZipWriter {
             let name_bytes = rec.name.as_bytes();
             let name_len = name_bytes.len() as u16;
             let version_made: u16 = 20;
-            let version_needed: u16 = if rec.method == METHOD_DEFLATED { 20 } else { 10 };
+            let version_needed: u16 = if rec.method == METHOD_DEFLATED {
+                20
+            } else {
+                10
+            };
 
             let mut cdh = [0u8; 46];
             cdh[0..4].copy_from_slice(&SIG_CENTRAL_DIR_HEADER.to_le_bytes());
@@ -173,8 +179,7 @@ impl ZipWriter {
 }
 
 fn prepare_entry(item: ZipWriteItem) -> Result<PreparedEntry> {
-    let name = normalize_for_zip(&item.name)
-        .map_err(crate::error::ApktoolError::msg)?;
+    let name = normalize_for_zip(&item.name).map_err(crate::error::ApktoolError::msg)?;
     let raw = match item.source {
         ZipSource::File(p) => fs::read(&p)?,
         ZipSource::Bytes(b) => b,
@@ -184,7 +189,8 @@ fn prepare_entry(item: ZipWriteItem) -> Result<PreparedEntry> {
     let flags = if name.is_ascii() { 0 } else { FLAG_UTF8 };
 
     if item.compress {
-        let mut enc = DeflateEncoder::new(Vec::with_capacity(raw.len() / 2), Compression::default());
+        let mut enc =
+            DeflateEncoder::new(Vec::with_capacity(raw.len() / 2), Compression::default());
         enc.write_all(&raw)?;
         let compressed = enc.finish()?;
         Ok(PreparedEntry {

@@ -53,12 +53,12 @@ impl<'a> SmaliDecoder<'a> {
     }
 
     pub fn decode(&self, dex_name: &str, out_dir: &Path) -> Result<()> {
-        let dex_bytes = self.apk_file.read_entry_cow(dex_name).map_err(|e| {
-            ApktoolError::msg(format!("Could not baksmali file: {dex_name}: {e}"))
-        })?;
-        let dex_list = DexFile::parse_container(&dex_bytes).map_err(|e| {
-            ApktoolError::msg(format!("Could not baksmali file: {dex_name}: {e}"))
-        })?;
+        let dex_bytes = self
+            .apk_file
+            .read_entry_cow(dex_name)
+            .map_err(|e| ApktoolError::msg(format!("Could not baksmali file: {dex_name}: {e}")))?;
+        let dex_list = DexFile::parse_container(&dex_bytes)
+            .map_err(|e| ApktoolError::msg(format!("Could not baksmali file: {dex_name}: {e}")))?;
 
         for (dex_num, dex) in dex_list.iter().enumerate() {
             let dir_name = if dex_num > 0 || dex_name != "classes.dex" {
@@ -67,8 +67,9 @@ impl<'a> SmaliDecoder<'a> {
                     .map(|p| &dex_name[..p])
                     .unwrap_or(dex_name);
                 let escaped = stem.replace('/', "@");
-                let norm = normalize_for_fs(&escaped)
-                    .map_err(|m| ApktoolError::msg(format!("Could not baksmali file: {dex_name}: {m}")))?;
+                let norm = normalize_for_fs(&escaped).map_err(|m| {
+                    ApktoolError::msg(format!("Could not baksmali file: {dex_name}: {m}"))
+                })?;
                 if dex_num > 0 {
                     format!("smali_{}{}", norm, dex_num + 1)
                 } else {
@@ -82,15 +83,15 @@ impl<'a> SmaliDecoder<'a> {
             disassemble_dex_file(dex, &smali_dir, self.debug_mode)?;
 
             let api = dex.inferred_api_level();
-            let _ = self
-                .inferred_api_level
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
-                    if cur == 0 || cur > api {
-                        Some(api)
-                    } else {
-                        None
-                    }
-                });
+            let _ =
+                self.inferred_api_level
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |cur| {
+                        if cur == 0 || cur > api {
+                            Some(api)
+                        } else {
+                            None
+                        }
+                    });
         }
 
         self.dex_files.lock().insert(dex_name.to_string());

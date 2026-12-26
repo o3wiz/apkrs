@@ -7,19 +7,16 @@ use crate::dex::mutf8::{
     cmp_mutf8_dex_order, encode_str_to_mutf8, mutf8_utf16_len, write_sleb128, write_uleb128,
     write_uleb128p1,
 };
-use crate::dex::opcodes::{
-    InstrFormat, ACC_CONSTRUCTOR, ACC_PRIVATE, ACC_STATIC, OPCODES,
-};
+use crate::dex::opcodes::{ACC_CONSTRUCTOR, ACC_PRIVATE, ACC_STATIC, InstrFormat, OPCODES};
 use crate::dex::reader::{
     NO_INDEX, VALUE_ANNOTATION, VALUE_ARRAY, VALUE_BOOLEAN, VALUE_BYTE, VALUE_CHAR, VALUE_DOUBLE,
     VALUE_ENUM, VALUE_FIELD, VALUE_FLOAT, VALUE_INT, VALUE_LONG, VALUE_METHOD, VALUE_METHOD_HANDLE,
     VALUE_METHOD_TYPE, VALUE_NULL, VALUE_SHORT, VALUE_STRING, VALUE_TYPE,
 };
 use crate::dex::smali_ast::{
-    compute_ins_size, proto_shorty, CallSiteRef, FieldRef, InstrOperand, MethodBodyItem,
-    MethodHandleRef, MethodHandleTarget, MethodRef, ProtoRef, RegRef, RegisterSpec,
-    SmaliAnnotation, SmaliClass, SmaliField, SmaliMethod, SmaliSubAnnotation,
-    SmaliValue,
+    CallSiteRef, FieldRef, InstrOperand, MethodBodyItem, MethodHandleRef, MethodHandleTarget,
+    MethodRef, ProtoRef, RegRef, RegisterSpec, SmaliAnnotation, SmaliClass, SmaliField,
+    SmaliMethod, SmaliSubAnnotation, SmaliValue, compute_ins_size, proto_shorty,
 };
 use crate::error::{ApktoolError, Result};
 
@@ -257,7 +254,7 @@ impl PoolCollector {
                         }
                     }
                     MethodBodyItem::Instruction(instr) => {
-                        if matches!(instr.opcode, 0xfa | 0xfb | 0xfc | 0xfd) {
+                        if matches!(instr.opcode, 0xfa..=0xfd) {
                             self.min_dex_version = self.min_dex_version.max(38);
                         }
                         if matches!(instr.opcode, 0xfe | 0xff) {
@@ -341,7 +338,10 @@ impl Pools {
     }
 
     fn method_handle_idx(&self, mh: &MethodHandleRef) -> u32 {
-        *self.method_handle_map.get(mh).expect("interned method_handle")
+        *self
+            .method_handle_map
+            .get(mh)
+            .expect("interned method_handle")
     }
 }
 
@@ -352,8 +352,10 @@ pub fn write_dex(classes: Vec<SmaliClass>, api_level: u32) -> Result<Vec<u8>> {
     let ordered_classes = topo_sort_classes(classes);
 
     // 2. Collect all referenced pool items + per-class call_site base offsets for parallel assembly
-    let mut collector = PoolCollector::default();
-    collector.min_dex_version = dex_version_for_api(api_level);
+    let mut collector = PoolCollector {
+        min_dex_version: dex_version_for_api(api_level),
+        ..Default::default()
+    };
     let mut class_call_site_bases = Vec::with_capacity(ordered_classes.len());
     for cls in &ordered_classes {
         class_call_site_bases.push(collector.call_sites.len());
@@ -516,19 +518,39 @@ pub fn write_dex(classes: Vec<SmaliClass>, api_level: u32) -> Result<Vec<u8>> {
 
     map_items.push((MAP_HEADER_ITEM, 1, 0));
     if !pools.strings.is_empty() {
-        map_items.push((MAP_STRING_ID_ITEM, pools.strings.len() as u32, string_ids_off as u32));
+        map_items.push((
+            MAP_STRING_ID_ITEM,
+            pools.strings.len() as u32,
+            string_ids_off as u32,
+        ));
     }
     if !pools.types.is_empty() {
-        map_items.push((MAP_TYPE_ID_ITEM, pools.types.len() as u32, type_ids_off as u32));
+        map_items.push((
+            MAP_TYPE_ID_ITEM,
+            pools.types.len() as u32,
+            type_ids_off as u32,
+        ));
     }
     if !pools.protos.is_empty() {
-        map_items.push((MAP_PROTO_ID_ITEM, pools.protos.len() as u32, proto_ids_off as u32));
+        map_items.push((
+            MAP_PROTO_ID_ITEM,
+            pools.protos.len() as u32,
+            proto_ids_off as u32,
+        ));
     }
     if !pools.fields.is_empty() {
-        map_items.push((MAP_FIELD_ID_ITEM, pools.fields.len() as u32, field_ids_off as u32));
+        map_items.push((
+            MAP_FIELD_ID_ITEM,
+            pools.fields.len() as u32,
+            field_ids_off as u32,
+        ));
     }
     if !pools.methods.is_empty() {
-        map_items.push((MAP_METHOD_ID_ITEM, pools.methods.len() as u32, method_ids_off as u32));
+        map_items.push((
+            MAP_METHOD_ID_ITEM,
+            pools.methods.len() as u32,
+            method_ids_off as u32,
+        ));
     }
     if !ordered_classes.is_empty() {
         map_items.push((
@@ -586,11 +608,7 @@ pub fn write_dex(classes: Vec<SmaliClass>, api_level: u32) -> Result<Vec<u8>> {
                 out.extend_from_slice(&t.to_le_bytes());
             }
         }
-        map_items.push((
-            MAP_TYPE_LIST,
-            needed_type_lists.len() as u32,
-            section_start,
-        ));
+        map_items.push((MAP_TYPE_LIST, needed_type_lists.len() as u32, section_start));
     }
 
     // 6. Write string_data_items (1-byte aligned)
@@ -617,25 +635,27 @@ pub fn write_dex(classes: Vec<SmaliClass>, api_level: u32) -> Result<Vec<u8>> {
         ordered_classes
             .par_iter()
             .enumerate()
-            .map(|(ci, cls)| -> Result<Vec<(u32, u32, Option<AssembledMethodOut>)>> {
-                let mut cs_counter = class_call_site_bases[ci];
-                let mut method_list = Vec::with_capacity(cls.methods.len());
-                for m in &cls.methods {
-                    let midx = pools.method_idx(&MethodRef {
-                        class_desc: cls.descriptor.clone(),
-                        name: m.name.clone(),
-                        params: m.params.clone(),
-                        return_type: m.return_type.clone(),
-                    });
-                    let assembled = if m.has_code {
-                        Some(assemble_method(m, &pools, &mut cs_counter)?)
-                    } else {
-                        None
-                    };
-                    method_list.push((midx, m.access_flags, assembled));
-                }
-                Ok(method_list)
-            })
+            .map(
+                |(ci, cls)| -> Result<Vec<(u32, u32, Option<AssembledMethodOut>)>> {
+                    let mut cs_counter = class_call_site_bases[ci];
+                    let mut method_list = Vec::with_capacity(cls.methods.len());
+                    for m in &cls.methods {
+                        let midx = pools.method_idx(&MethodRef {
+                            class_desc: cls.descriptor.clone(),
+                            name: m.name.clone(),
+                            params: m.params.clone(),
+                            return_type: m.return_type.clone(),
+                        });
+                        let assembled = if m.has_code {
+                            Some(assemble_method(m, &pools, &mut cs_counter)?)
+                        } else {
+                            None
+                        };
+                        method_list.push((midx, m.access_flags, assembled));
+                    }
+                    Ok(method_list)
+                },
+            )
             .collect::<Result<Vec<_>>>()?;
 
     // Write debug_info_items
@@ -767,12 +787,11 @@ pub fn write_dex(classes: Vec<SmaliClass>, api_level: u32) -> Result<Vec<u8>> {
                 }
                 let mut param_sets: Vec<Option<usize>> = vec![None; m.params.len()];
                 for pinfo in &m.param_infos {
-                    if !pinfo.annotations.is_empty() {
-                        if let RegRef::P(pn) = pinfo.reg {
-                            if let Some(&pi) = reg_to_param_idx.get(&pn) {
-                                param_sets[pi] = register_ann_set(&pinfo.annotations);
-                            }
-                        }
+                    if !pinfo.annotations.is_empty()
+                        && let RegRef::P(pn) = pinfo.reg
+                        && let Some(&pi) = reg_to_param_idx.get(&pn)
+                    {
+                        param_sets[pi] = register_ann_set(&pinfo.annotations);
                     }
                 }
                 let rl_idx = ann_set_ref_lists.len();
@@ -879,11 +898,7 @@ pub fn write_dex(classes: Vec<SmaliClass>, api_level: u32) -> Result<Vec<u8>> {
         ann_dir_count += 1;
     }
     if ann_dir_count > 0 {
-        map_items.push((
-            MAP_ANNOTATIONS_DIRECTORY_ITEM,
-            ann_dir_count,
-            ann_dir_start,
-        ));
+        map_items.push((MAP_ANNOTATIONS_DIRECTORY_ITEM, ann_dir_count, ann_dir_start));
     }
 
     // 9. Write encoded_array_items (static_values + call_sites) (1-byte aligned)
@@ -940,8 +955,16 @@ pub fn write_dex(classes: Vec<SmaliClass>, api_level: u32) -> Result<Vec<u8>> {
         let total = 3 + cs.extra_args.len();
         write_uleb128(&mut out, total as u32);
         write_encoded_value(&SmaliValue::MethodHandle(mh), &pools, &mut out);
-        write_encoded_value(&SmaliValue::String(cs.method_name.clone()), &pools, &mut out);
-        write_encoded_value(&SmaliValue::MethodType(cs.method_type.clone()), &pools, &mut out);
+        write_encoded_value(
+            &SmaliValue::String(cs.method_name.clone()),
+            &pools,
+            &mut out,
+        );
+        write_encoded_value(
+            &SmaliValue::MethodType(cs.method_type.clone()),
+            &pools,
+            &mut out,
+        );
         for arg in &cs.extra_args {
             write_encoded_value(arg, &pools, &mut out);
         }
@@ -1141,37 +1164,61 @@ pub fn write_dex(classes: Vec<SmaliClass>, api_level: u32) -> Result<Vec<u8>> {
     patch_u32(
         &mut out,
         60,
-        if pools.strings.is_empty() { 0 } else { string_ids_off as u32 },
+        if pools.strings.is_empty() {
+            0
+        } else {
+            string_ids_off as u32
+        },
     );
     patch_u32(&mut out, 64, pools.types.len() as u32);
     patch_u32(
         &mut out,
         68,
-        if pools.types.is_empty() { 0 } else { type_ids_off as u32 },
+        if pools.types.is_empty() {
+            0
+        } else {
+            type_ids_off as u32
+        },
     );
     patch_u32(&mut out, 72, pools.protos.len() as u32);
     patch_u32(
         &mut out,
         76,
-        if pools.protos.is_empty() { 0 } else { proto_ids_off as u32 },
+        if pools.protos.is_empty() {
+            0
+        } else {
+            proto_ids_off as u32
+        },
     );
     patch_u32(&mut out, 80, pools.fields.len() as u32);
     patch_u32(
         &mut out,
         84,
-        if pools.fields.is_empty() { 0 } else { field_ids_off as u32 },
+        if pools.fields.is_empty() {
+            0
+        } else {
+            field_ids_off as u32
+        },
     );
     patch_u32(&mut out, 88, pools.methods.len() as u32);
     patch_u32(
         &mut out,
         92,
-        if pools.methods.is_empty() { 0 } else { method_ids_off as u32 },
+        if pools.methods.is_empty() {
+            0
+        } else {
+            method_ids_off as u32
+        },
     );
     patch_u32(&mut out, 96, ordered_classes.len() as u32);
     patch_u32(
         &mut out,
         100,
-        if ordered_classes.is_empty() { 0 } else { class_defs_off as u32 },
+        if ordered_classes.is_empty() {
+            0
+        } else {
+            class_defs_off as u32
+        },
     );
     patch_u32(&mut out, 104, data_size);
     patch_u32(&mut out, 108, data_off as u32);
@@ -1222,10 +1269,10 @@ fn topo_sort_classes(classes: Vec<SmaliClass>) -> Vec<SmaliClass> {
             return;
         }
         state[idx] = 1;
-        if let Some(ref sup) = classes[idx].superclass {
-            if let Some(&sidx) = by_desc.get(sup) {
-                dfs(sidx, classes, by_desc, state, order);
-            }
+        if let Some(ref sup) = classes[idx].superclass
+            && let Some(&sidx) = by_desc.get(sup)
+        {
+            dfs(sidx, classes, by_desc, state, order);
         }
         for iface in &classes[idx].interfaces {
             if let Some(&iidx) = by_desc.get(iface) {
@@ -1280,12 +1327,11 @@ fn assemble_method(
         .map(|it| match it {
             MethodBodyItem::Instruction(ins) => {
                 // Immediately widen const-string to const-string/jumbo if string_idx > 0xFFFF
-                if ins.opcode == 0x1a {
-                    if let InstrOperand::RegString(_, ref bytes) = ins.operand {
-                        if pools.mutf8_idx(bytes) > 0xFFFF {
-                            return 0x1b;
-                        }
-                    }
+                if ins.opcode == 0x1a
+                    && let InstrOperand::RegString(_, ref bytes) = ins.operand
+                    && pools.mutf8_idx(bytes) > 0xFFFF
+                {
+                    return 0x1b;
                 }
                 ins.opcode
             }
@@ -1296,14 +1342,14 @@ fn assemble_method(
     // Pre-assign call_site indices for invoke-custom instructions in deterministic order
     let mut item_call_site_idx: FxHashMap<usize, u32> = FxHashMap::default();
     for (idx, it) in m.items.iter().enumerate() {
-        if let MethodBodyItem::Instruction(ins) = it {
-            if matches!(
+        if let MethodBodyItem::Instruction(ins) = it
+            && matches!(
                 ins.operand,
                 InstrOperand::RegListCallSite(_, _) | InstrOperand::RegRangeCallSite(_, _)
-            ) {
-                item_call_site_idx.insert(idx, *call_site_counter as u32);
-                *call_site_counter += 1;
-            }
+            )
+        {
+            item_call_site_idx.insert(idx, *call_site_counter as u32);
+            *call_site_counter += 1;
         }
     }
 
@@ -1358,22 +1404,21 @@ fn assemble_method(
         for (idx, it) in m.items.iter().enumerate() {
             if let MethodBodyItem::Instruction(ins) = it {
                 let cur_op = opcodes[idx];
-                if cur_op == 0x28 || cur_op == 0x29 {
-                    if let InstrOperand::Label(ref lbl) = ins.operand {
-                        let tgt = *label_pcs.get(lbl).ok_or_else(|| {
-                            ApktoolError::msg(format!("Undefined label {lbl} in method {}", m.name))
-                        })?;
-                        let diff = tgt as isize - item_pcs[idx] as isize;
-                        if cur_op == 0x28 && !(i8::MIN as isize..=i8::MAX as isize).contains(&diff)
-                        {
-                            opcodes[idx] = 0x29;
-                            changed = true;
-                        } else if cur_op == 0x29
-                            && !(i16::MIN as isize..=i16::MAX as isize).contains(&diff)
-                        {
-                            opcodes[idx] = 0x2a;
-                            changed = true;
-                        }
+                if (cur_op == 0x28 || cur_op == 0x29)
+                    && let InstrOperand::Label(ref lbl) = ins.operand
+                {
+                    let tgt = *label_pcs.get(lbl).ok_or_else(|| {
+                        ApktoolError::msg(format!("Undefined label {lbl} in method {}", m.name))
+                    })?;
+                    let diff = tgt as isize - item_pcs[idx] as isize;
+                    if cur_op == 0x28 && !(i8::MIN as isize..=i8::MAX as isize).contains(&diff) {
+                        opcodes[idx] = 0x29;
+                        changed = true;
+                    } else if cur_op == 0x29
+                        && !(i16::MIN as isize..=i16::MAX as isize).contains(&diff)
+                    {
+                        opcodes[idx] = 0x2a;
+                        changed = true;
                     }
                 }
             }
@@ -1386,14 +1431,12 @@ fn assemble_method(
     // Map each switch payload PC -> referencing switch instruction PC
     let mut payload_to_switch_pc: FxHashMap<usize, usize> = FxHashMap::default();
     for (idx, it) in m.items.iter().enumerate() {
-        if let MethodBodyItem::Instruction(ins) = it {
-            if ins.opcode == 0x2b || ins.opcode == 0x2c {
-                if let InstrOperand::RegLabel(_, ref lbl) = ins.operand {
-                    if let Some(&payload_pc) = label_pcs.get(lbl) {
-                        payload_to_switch_pc.insert(payload_pc, item_pcs[idx]);
-                    }
-                }
-            }
+        if let MethodBodyItem::Instruction(ins) = it
+            && (ins.opcode == 0x2b || ins.opcode == 0x2c)
+            && let InstrOperand::RegLabel(_, ref lbl) = ins.operand
+            && let Some(&payload_pc) = label_pcs.get(lbl)
+        {
+            payload_to_switch_pc.insert(payload_pc, item_pcs[idx]);
         }
     }
 
@@ -1505,7 +1548,8 @@ fn assemble_method(
     let (tries, handler_bytes) = build_tries_and_handlers(m, pools, &label_pcs)?;
 
     // Build code_item bytes
-    let mut code_bytes = Vec::with_capacity(16 + insns.len() * 2 + tries.len() * 8 + handler_bytes.len());
+    let mut code_bytes =
+        Vec::with_capacity(16 + insns.len() * 2 + tries.len() * 8 + handler_bytes.len());
     code_bytes.extend_from_slice(&registers_size.to_le_bytes());
     code_bytes.extend_from_slice(&ins_size.to_le_bytes());
     code_bytes.extend_from_slice(&outs_size.to_le_bytes());
@@ -1560,73 +1604,107 @@ where
     match fmt {
         InstrFormat::F10x => insns.push(op_u16),
         InstrFormat::F11x => {
-            let InstrOperand::Reg1(r) = *operand else { unreachable!() };
+            let InstrOperand::Reg1(r) = *operand else {
+                unreachable!()
+            };
             let a = resolve_reg(r);
             insns.push(op_u16 | (a << 8));
         }
         InstrFormat::F12x => {
-            let InstrOperand::Reg2(r1, r2) = *operand else { unreachable!() };
+            let InstrOperand::Reg2(r1, r2) = *operand else {
+                unreachable!()
+            };
             let a = resolve_reg(r1);
             let b = resolve_reg(r2);
             insns.push(op_u16 | ((a & 0xF) << 8) | ((b & 0xF) << 12));
         }
         InstrFormat::F11n => {
-            let InstrOperand::RegLit(r1, lit) = *operand else { unreachable!() };
+            let InstrOperand::RegLit(r1, lit) = *operand else {
+                unreachable!()
+            };
             let a = resolve_reg(r1);
             insns.push(op_u16 | ((a & 0xF) << 8) | (((lit as u16) & 0xF) << 12));
         }
         InstrFormat::F10t => {
-            let InstrOperand::Label(ref lbl) = *operand else { unreachable!() };
-            let tgt = *label_pcs.get(lbl).ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
+            let InstrOperand::Label(ref lbl) = *operand else {
+                unreachable!()
+            };
+            let tgt = *label_pcs
+                .get(lbl)
+                .ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
             let off = (tgt as isize - pc as isize) as i8 as u8 as u16;
             insns.push(op_u16 | (off << 8));
         }
         InstrFormat::F20t => {
-            let InstrOperand::Label(ref lbl) = *operand else { unreachable!() };
-            let tgt = *label_pcs.get(lbl).ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
+            let InstrOperand::Label(ref lbl) = *operand else {
+                unreachable!()
+            };
+            let tgt = *label_pcs
+                .get(lbl)
+                .ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
             let off = (tgt as isize - pc as isize) as i16 as u16;
             insns.push(op_u16);
             insns.push(off);
         }
         InstrFormat::F30t => {
-            let InstrOperand::Label(ref lbl) = *operand else { unreachable!() };
-            let tgt = *label_pcs.get(lbl).ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
+            let InstrOperand::Label(ref lbl) = *operand else {
+                unreachable!()
+            };
+            let tgt = *label_pcs
+                .get(lbl)
+                .ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
             let off = (tgt as isize - pc as isize) as i32;
             insns.push(op_u16);
             push_i32_units(insns, off);
         }
         InstrFormat::F22x => {
-            let InstrOperand::Reg2(r1, r2) = *operand else { unreachable!() };
+            let InstrOperand::Reg2(r1, r2) = *operand else {
+                unreachable!()
+            };
             insns.push(op_u16 | (resolve_reg(r1) << 8));
             insns.push(resolve_reg(r2));
         }
         InstrFormat::F32x => {
-            let InstrOperand::Reg2(r1, r2) = *operand else { unreachable!() };
+            let InstrOperand::Reg2(r1, r2) = *operand else {
+                unreachable!()
+            };
             insns.push(op_u16);
             insns.push(resolve_reg(r1));
             insns.push(resolve_reg(r2));
         }
         InstrFormat::F21t => {
-            let InstrOperand::RegLabel(r1, ref lbl) = *operand else { unreachable!() };
-            let tgt = *label_pcs.get(lbl).ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
+            let InstrOperand::RegLabel(r1, ref lbl) = *operand else {
+                unreachable!()
+            };
+            let tgt = *label_pcs
+                .get(lbl)
+                .ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
             let off = (tgt as isize - pc as isize) as i16 as u16;
             insns.push(op_u16 | (resolve_reg(r1) << 8));
             insns.push(off);
         }
         InstrFormat::F22t => {
-            let InstrOperand::Reg2Label(r1, r2, ref lbl) = *operand else { unreachable!() };
-            let tgt = *label_pcs.get(lbl).ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
+            let InstrOperand::Reg2Label(r1, r2, ref lbl) = *operand else {
+                unreachable!()
+            };
+            let tgt = *label_pcs
+                .get(lbl)
+                .ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
             let off = (tgt as isize - pc as isize) as i16 as u16;
             insns.push(op_u16 | ((resolve_reg(r1) & 0xF) << 8) | ((resolve_reg(r2) & 0xF) << 12));
             insns.push(off);
         }
         InstrFormat::F21s => {
-            let InstrOperand::RegLit(r1, lit) = *operand else { unreachable!() };
+            let InstrOperand::RegLit(r1, lit) = *operand else {
+                unreachable!()
+            };
             insns.push(op_u16 | (resolve_reg(r1) << 8));
             insns.push(lit as i16 as u16);
         }
         InstrFormat::F21h => {
-            let InstrOperand::RegLit(r1, lit) = *operand else { unreachable!() };
+            let InstrOperand::RegLit(r1, lit) = *operand else {
+                unreachable!()
+            };
             let hi = if op == 0x19 {
                 ((lit as u64) >> 48) as u16
             } else {
@@ -1648,23 +1726,31 @@ where
             insns.push(idx as u16);
         }
         InstrFormat::F31c => {
-            let InstrOperand::RegString(r1, ref b) = *operand else { unreachable!() };
+            let InstrOperand::RegString(r1, ref b) = *operand else {
+                unreachable!()
+            };
             let idx = pools.mutf8_idx(b);
             insns.push(op_u16 | (resolve_reg(r1) << 8));
             push_u32_units(insns, idx);
         }
         InstrFormat::F23x => {
-            let InstrOperand::Reg3(r1, r2, r3) = *operand else { unreachable!() };
+            let InstrOperand::Reg3(r1, r2, r3) = *operand else {
+                unreachable!()
+            };
             insns.push(op_u16 | (resolve_reg(r1) << 8));
             insns.push((resolve_reg(r2) & 0xFF) | ((resolve_reg(r3) & 0xFF) << 8));
         }
         InstrFormat::F22b => {
-            let InstrOperand::Reg2Lit(r1, r2, lit) = *operand else { unreachable!() };
+            let InstrOperand::Reg2Lit(r1, r2, lit) = *operand else {
+                unreachable!()
+            };
             insns.push(op_u16 | (resolve_reg(r1) << 8));
             insns.push((resolve_reg(r2) & 0xFF) | (((lit as i8 as u8) as u16) << 8));
         }
         InstrFormat::F22s => {
-            let InstrOperand::Reg2Lit(r1, r2, lit) = *operand else { unreachable!() };
+            let InstrOperand::Reg2Lit(r1, r2, lit) = *operand else {
+                unreachable!()
+            };
             insns.push(op_u16 | ((resolve_reg(r1) & 0xF) << 8) | ((resolve_reg(r2) & 0xF) << 12));
             insns.push(lit as i16 as u16);
         }
@@ -1678,13 +1764,19 @@ where
             insns.push(idx as u16);
         }
         InstrFormat::F31i => {
-            let InstrOperand::RegLit(r1, lit) = *operand else { unreachable!() };
+            let InstrOperand::RegLit(r1, lit) = *operand else {
+                unreachable!()
+            };
             insns.push(op_u16 | (resolve_reg(r1) << 8));
             push_i32_units(insns, lit as i32);
         }
         InstrFormat::F31t => {
-            let InstrOperand::RegLabel(r1, ref lbl) = *operand else { unreachable!() };
-            let tgt = *label_pcs.get(lbl).ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
+            let InstrOperand::RegLabel(r1, ref lbl) = *operand else {
+                unreachable!()
+            };
+            let tgt = *label_pcs
+                .get(lbl)
+                .ok_or_else(|| ApktoolError::msg(format!("Undefined label {lbl}")))?;
             let off = (tgt as isize - pc as isize) as i32;
             insns.push(op_u16 | (resolve_reg(r1) << 8));
             push_i32_units(insns, off);
@@ -1693,7 +1785,9 @@ where
             let (regs, idx) = match operand {
                 InstrOperand::RegListType(r, t) => (r, pools.type_idx(t)),
                 InstrOperand::RegListMethod(r, m) => (r, pools.method_idx(m)),
-                InstrOperand::RegListCallSite(r, _) => (r, *item_call_site_idx.get(&item_idx).unwrap()),
+                InstrOperand::RegListCallSite(r, _) => {
+                    (r, *item_call_site_idx.get(&item_idx).unwrap())
+                }
                 _ => unreachable!(),
             };
             let count = regs.len() as u16;
@@ -1712,7 +1806,9 @@ where
             let (range, idx) = match operand {
                 InstrOperand::RegRangeType(r, t) => (*r, pools.type_idx(t)),
                 InstrOperand::RegRangeMethod(r, m) => (*r, pools.method_idx(m)),
-                InstrOperand::RegRangeCallSite(r, _) => (*r, *item_call_site_idx.get(&item_idx).unwrap()),
+                InstrOperand::RegRangeCallSite(r, _) => {
+                    (*r, *item_call_site_idx.get(&item_idx).unwrap())
+                }
                 _ => unreachable!(),
             };
             let (start, count) = match range {
@@ -1768,7 +1864,9 @@ where
             insns.push(pools.proto_idx(pr) as u16);
         }
         InstrFormat::F51l => {
-            let InstrOperand::RegLit(r1, lit) = *operand else { unreachable!() };
+            let InstrOperand::RegLit(r1, lit) = *operand else {
+                unreachable!()
+            };
             let bits = lit as u64;
             insns.push(op_u16 | (resolve_reg(r1) << 8));
             push_u32_units(insns, bits as u32);
@@ -1779,13 +1877,16 @@ where
     Ok(())
 }
 
+type TryItemEntry = (u32, u16, u16);
+type TriesAndHandlers = (Vec<TryItemEntry>, Vec<u8>);
+
 /// Splits potentially overlapping `.catch`/`.catchall` directives into DEX-legal non-overlapping
 /// sorted `try_item`s and an `encoded_catch_handler_list`.
 fn build_tries_and_handlers(
     m: &SmaliMethod,
     pools: &Pools,
     label_pcs: &FxHashMap<String, usize>,
-) -> Result<(Vec<(u32, u16, u16)>, Vec<u8>)> {
+) -> Result<TriesAndHandlers> {
     struct RawCatch {
         start: usize,
         end: usize,
@@ -1806,9 +1907,9 @@ fn build_tries_and_handlers(
             let s = *label_pcs.get(start_label).ok_or_else(|| {
                 ApktoolError::msg(format!("Undefined try start label {start_label}"))
             })?;
-            let e = *label_pcs.get(end_label).ok_or_else(|| {
-                ApktoolError::msg(format!("Undefined try end label {end_label}"))
-            })?;
+            let e = *label_pcs
+                .get(end_label)
+                .ok_or_else(|| ApktoolError::msg(format!("Undefined try end label {end_label}")))?;
             let h = *label_pcs.get(handler_label).ok_or_else(|| {
                 ApktoolError::msg(format!("Undefined catch handler label {handler_label}"))
             })? as u32;
@@ -1873,14 +1974,13 @@ fn build_tries_and_handlers(
         };
 
         // Merge adjacent tries with identical handler_idx
-        if let Some(last) = raw_tries.last_mut() {
-            if last.0 + last.1 as u32 == seg_start as u32
-                && last.2 == h_idx
-                && (last.1 as usize + (seg_end - seg_start)) <= u16::MAX as usize
-            {
-                last.1 += (seg_end - seg_start) as u16;
-                continue;
-            }
+        if let Some(last) = raw_tries.last_mut()
+            && last.0 + last.1 as u32 == seg_start as u32
+            && last.2 == h_idx
+            && (last.1 as usize + (seg_end - seg_start)) <= u16::MAX as usize
+        {
+            last.1 += (seg_end - seg_start) as u16;
+            continue;
         }
         raw_tries.push((seg_start as u32, (seg_end - seg_start) as u16, h_idx));
     }
@@ -1933,13 +2033,12 @@ where
     let mut param_names: Vec<Option<u32>> = vec![None; m.params.len()];
     let mut has_param_name = false;
     for pinfo in &m.param_infos {
-        if let Some(ref pn) = pinfo.name {
-            if let RegRef::P(pn_reg) = pinfo.reg {
-                if let Some(&pi) = reg_to_param_idx.get(&pn_reg) {
-                    param_names[pi] = Some(pools.str_idx(pn));
-                    has_param_name = true;
-                }
-            }
+        if let Some(ref pn) = pinfo.name
+            && let RegRef::P(pn_reg) = pinfo.reg
+            && let Some(&pi) = reg_to_param_idx.get(&pn_reg)
+        {
+            param_names[pi] = Some(pools.str_idx(pn));
+            has_param_name = true;
         }
     }
 
@@ -2000,7 +2099,7 @@ where
                     line_diff = 0;
                 }
                 let mut special = 0x0a + (line_diff + 4) + addr_diff * 15;
-                if special > 0xFF || special < 0x0a {
+                if !(0x0a..=0xFF).contains(&special) {
                     advance_pc(addr, &mut cur_addr, &mut buf);
                     special = 0x0a + (line_diff + 4);
                 } else {
@@ -2124,9 +2223,7 @@ fn write_encoded_value(val: &SmaliValue, pools: &Pools, out: &mut Vec<u8>) {
             write_unsigned_encoded(VALUE_STRING, pools.mutf8_idx(b) as u64, out)
         }
         SmaliValue::Type(t) => write_unsigned_encoded(VALUE_TYPE, pools.type_idx(t) as u64, out),
-        SmaliValue::Field(f) => {
-            write_unsigned_encoded(VALUE_FIELD, pools.field_idx(f) as u64, out)
-        }
+        SmaliValue::Field(f) => write_unsigned_encoded(VALUE_FIELD, pools.field_idx(f) as u64, out),
         SmaliValue::Method(m) => {
             write_unsigned_encoded(VALUE_METHOD, pools.method_idx(m) as u64, out)
         }
@@ -2154,7 +2251,7 @@ fn write_signed_encoded(val_type: u8, v: i64, out: &mut Vec<u8>) {
     } else {
         65 - v.leading_zeros()
     };
-    let mut byte_count = ((required_bits + 7) / 8).max(1) as usize;
+    let mut byte_count = required_bits.div_ceil(8).max(1) as usize;
     if byte_count > 8 {
         byte_count = 8;
     }
@@ -2165,7 +2262,7 @@ fn write_signed_encoded(val_type: u8, v: i64, out: &mut Vec<u8>) {
 
 fn write_unsigned_encoded(val_type: u8, v: u64, out: &mut Vec<u8>) {
     let required_bits = 64 - v.leading_zeros();
-    let byte_count = ((required_bits + 7) / 8).max(1) as usize;
+    let byte_count = required_bits.div_ceil(8).max(1) as usize;
     out.push(val_type | (((byte_count - 1) as u8) << 5));
     let bytes = v.to_le_bytes();
     out.extend_from_slice(&bytes[..byte_count]);
@@ -2195,7 +2292,7 @@ fn write_right_zero_encoded_u64(val_type: u8, bits: u64, out: &mut Vec<u8>) {
 
 #[inline]
 fn align4(out: &mut Vec<u8>) {
-    while out.len() % 4 != 0 {
+    while !out.len().is_multiple_of(4) {
         out.push(0);
     }
 }

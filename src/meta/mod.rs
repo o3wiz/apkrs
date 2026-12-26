@@ -355,12 +355,12 @@ impl ApkInfo {
                 "version" => info.version = p.get_string()?,
                 "apkFileName" => {
                     let name = p.get_string()?;
-                    if let Some(ref n) = name {
-                        if n == "." || n == ".." || n.contains('/') || n.contains('\\') {
-                            return Err(ApktoolError::Security(format!(
-                                "Malicious value for apkFileName: {n}"
-                            )));
-                        }
+                    if let Some(ref n) = name
+                        && (n == "." || n == ".." || n.contains('/') || n.contains('\\'))
+                    {
+                        return Err(ApktoolError::Security(format!(
+                            "Malicious value for apkFileName: {n}"
+                        )));
                     }
                     info.apk_file_name = name;
                 }

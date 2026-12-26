@@ -112,7 +112,11 @@ pub fn mutf8_utf16_len(mut bytes: &[u8]) -> u32 {
                 | (((b & 0x3F) as u32) << 12)
                 | (((c & 0x3F) as u32) << 6)
                 | ((d & 0x3F) as u32);
-            count += if (0x10000..=0x10FFFF).contains(&cp) { 2 } else { 1 };
+            count += if (0x10000..=0x10FFFF).contains(&cp) {
+                2
+            } else {
+                1
+            };
             i += 4;
         } else {
             count += 1;
@@ -143,8 +147,7 @@ pub fn decode_mutf8_to_utf16(mut bytes: &[u8]) -> Vec<u16> {
         } else if (a & 0xF0) == 0xE0 && i + 2 < len {
             let b = bytes[i + 1];
             let c = bytes[i + 2];
-            let u =
-                (((a & 0x0F) as u16) << 12) | (((b & 0x3F) as u16) << 6) | ((c & 0x3F) as u16);
+            let u = (((a & 0x0F) as u16) << 12) | (((b & 0x3F) as u16) << 6) | ((c & 0x3F) as u16);
             units.push(u);
             i += 3;
         } else if (a & 0xF8) == 0xF0 && i + 3 < len {
@@ -156,7 +159,7 @@ pub fn decode_mutf8_to_utf16(mut bytes: &[u8]) -> Vec<u16> {
                 | (((b & 0x3F) as u32) << 12)
                 | (((c & 0x3F) as u32) << 6)
                 | ((d & 0x3F) as u32);
-            if cp >= 0x10000 && cp <= 0x10FFFF {
+            if (0x10000..=0x10FFFF).contains(&cp) {
                 let adj = cp - 0x10000;
                 units.push((0xD800 + (adj >> 10)) as u16);
                 units.push((0xDC00 + (adj & 0x3FF)) as u16);

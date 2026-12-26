@@ -17,9 +17,9 @@ use crate::res::data::ResOverlayable;
 use crate::res::id::ResId;
 use crate::res::nine_patch::decode_nine_patch;
 use crate::res::string_pool::ResText;
-use crate::res::table::{EntryKey, ResEntry, ResEntrySpec, ResTable, TypeKey, SYS_PACKAGE_ID};
+use crate::res::table::{EntryKey, ResEntry, ResEntrySpec, ResTable, SYS_PACKAGE_ID, TypeKey};
 use crate::res::value::{ResItem, ResPrimitive, ResValue};
-use crate::res::xml_serializer::{ResXmlSerializer, ANDROID_RES_NS};
+use crate::res::xml_serializer::{ANDROID_RES_NS, ResXmlSerializer};
 use crate::res::xml_utils::{pull_value_from_integers, pull_value_from_strings};
 use crate::util::io::{create_parent_directories, get_file_extension_str};
 
@@ -179,7 +179,10 @@ impl<'a> ResDecoder<'a> {
                                 None // fall back to raw
                             }
                             Err(_) => {
-                                log_w!("Could not decode file, replacing with NULL value: {}", name);
+                                log_w!(
+                                    "Could not decode file, replacing with NULL value: {}",
+                                    name
+                                );
                                 return FileDecodeOutcome::FailedReplaceNull {
                                     pkg_idx,
                                     ek,
@@ -337,9 +340,8 @@ impl<'a> ResDecoder<'a> {
 
         // Serialize ALL values XML files IN PARALLEL with Rayon!
         let table = &self.table;
-        groups
-            .into_par_iter()
-            .try_for_each(|((type_name, qualifiers), entries, has_ns)| -> Result<()> {
+        groups.into_par_iter().try_for_each(
+            |((type_name, qualifiers), entries, has_ns)| -> Result<()> {
                 let file_stem = if type_name.ends_with('s') {
                     type_name.clone()
                 } else if type_name == "^attr-private" {
@@ -368,7 +370,8 @@ impl<'a> ResDecoder<'a> {
                     ApktoolError::msg(format!("Could not generate {}: {}", out_file.display(), e))
                 })?;
                 Ok(())
-            })?;
+            },
+        )?;
 
         Ok(())
     }
@@ -565,33 +568,37 @@ impl<'a> ResDecoder<'a> {
             }
 
             // Resolve sdkInfo from integers.xml
-            if let Some(ref min_sdk) = apk_info.sdk_info.min_sdk_version.clone() {
-                if let Some(v) = pull_value_from_integers(out_dir, min_sdk)? {
-                    apk_info.sdk_info.min_sdk_version = Some(v);
-                }
+            if let Some(ref min_sdk) = apk_info.sdk_info.min_sdk_version.clone()
+                && let Some(v) = pull_value_from_integers(out_dir, min_sdk)?
+            {
+                apk_info.sdk_info.min_sdk_version = Some(v);
             }
-            if let Some(ref target_sdk) = apk_info.sdk_info.target_sdk_version.clone() {
-                if let Some(v) = pull_value_from_integers(out_dir, target_sdk)? {
-                    apk_info.sdk_info.target_sdk_version = Some(v);
-                }
+            if let Some(ref target_sdk) = apk_info.sdk_info.target_sdk_version.clone()
+                && let Some(v) = pull_value_from_integers(out_dir, target_sdk)?
+            {
+                apk_info.sdk_info.target_sdk_version = Some(v);
             }
-            if let Some(ref max_sdk) = apk_info.sdk_info.max_sdk_version.clone() {
-                if let Some(v) = pull_value_from_integers(out_dir, max_sdk)? {
-                    apk_info.sdk_info.max_sdk_version = Some(v);
-                }
+            if let Some(ref max_sdk) = apk_info.sdk_info.max_sdk_version.clone()
+                && let Some(v) = pull_value_from_integers(out_dir, max_sdk)?
+            {
+                apk_info.sdk_info.max_sdk_version = Some(v);
             }
 
             // Resolve versionName from strings.xml
-            if let Some(ref vn) = apk_info.version_info.version_name.clone() {
-                if let Some(v) = pull_value_from_strings(out_dir, vn)? {
-                    apk_info.version_info.version_name = Some(v);
-                }
+            if let Some(ref vn) = apk_info.version_info.version_name.clone()
+                && let Some(v) = pull_value_from_strings(out_dir, vn)?
+            {
+                apk_info.version_info.version_name = Some(v);
             }
 
             // Record framework & library IDs used by ResTable
             let inner = self.table.read();
             if !inner.frame_package_ids.is_empty() {
-                let mut ids: Vec<i32> = inner.frame_package_ids.iter().map(|&id| id as i32).collect();
+                let mut ids: Vec<i32> = inner
+                    .frame_package_ids
+                    .iter()
+                    .map(|&id| id as i32)
+                    .collect();
                 ids.sort_unstable();
                 apk_info.uses_framework.ids = ids;
                 apk_info.uses_framework.tag = self.config.framework_tag.clone();

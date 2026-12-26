@@ -137,7 +137,7 @@ impl<'a> ByteReader<'a> {
     pub fn read_utf16_fixed(&mut self, char_count: usize) -> io::Result<String> {
         let bytes = self.read_bytes(char_count * 2)?;
         let mut units = Vec::with_capacity(char_count.min(64));
-        for chunk in bytes.chunks_exact(2) {
+        for chunk in bytes.as_chunks::<2>().0 {
             let u = u16::from_le_bytes([chunk[0], chunk[1]]);
             if u == 0 {
                 break;
@@ -162,7 +162,7 @@ impl<'a> ByteReader<'a> {
     pub fn read_i32_vec_le(&mut self, count: usize) -> io::Result<Vec<i32>> {
         let bytes = self.read_bytes(count * 4)?;
         let mut out = Vec::with_capacity(count);
-        for chunk in bytes.chunks_exact(4) {
+        for chunk in bytes.as_chunks::<4>().0 {
             out.push(i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
         }
         Ok(out)
@@ -172,7 +172,7 @@ impl<'a> ByteReader<'a> {
     pub fn read_i32_vec_be(&mut self, count: usize) -> io::Result<Vec<i32>> {
         let bytes = self.read_bytes(count * 4)?;
         let mut out = Vec::with_capacity(count);
-        for chunk in bytes.chunks_exact(4) {
+        for chunk in bytes.as_chunks::<4>().0 {
             out.push(i32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
         }
         Ok(out)

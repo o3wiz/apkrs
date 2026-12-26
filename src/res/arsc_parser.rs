@@ -6,16 +6,16 @@ use crate::error::{ApktoolError, Result};
 use crate::log_d;
 use crate::log_w;
 use crate::res::chunk::{
-    ResChunkPullParser, RES_NULL_TYPE, RES_STRING_POOL_TYPE, RES_TABLE_FLAGGED,
-    RES_TABLE_FLAG_LIST, RES_TABLE_LIBRARY_TYPE, RES_TABLE_OVERLAYABLE_POLICY_TYPE,
-    RES_TABLE_OVERLAYABLE_TYPE, RES_TABLE_PACKAGE_TYPE, RES_TABLE_STAGED_ALIAS_TYPE,
-    RES_TABLE_TYPE, RES_TABLE_TYPE_SPEC_TYPE, RES_TABLE_TYPE_TYPE,
+    RES_NULL_TYPE, RES_STRING_POOL_TYPE, RES_TABLE_FLAG_LIST, RES_TABLE_FLAGGED,
+    RES_TABLE_LIBRARY_TYPE, RES_TABLE_OVERLAYABLE_POLICY_TYPE, RES_TABLE_OVERLAYABLE_TYPE,
+    RES_TABLE_PACKAGE_TYPE, RES_TABLE_STAGED_ALIAS_TYPE, RES_TABLE_TYPE, RES_TABLE_TYPE_SPEC_TYPE,
+    RES_TABLE_TYPE_TYPE, ResChunkPullParser,
 };
 use crate::res::config::{ResConfig, ResConfigFields};
 use crate::res::data::FeatureFlag;
 use crate::res::id::ResId;
 use crate::res::string_pool::{ResStringPool, ResText};
-use crate::res::table::{ResTableInner, DUMMY_PREFIX};
+use crate::res::table::{DUMMY_PREFIX, ResTableInner};
 use crate::res::value::{
     BagRawItem, ResBag, ResItem, ResPrimitive, ResReference, ResValue, TYPE_DYNAMIC_REFERENCE,
     TYPE_REFERENCE, TYPE_STRING,
@@ -200,7 +200,8 @@ impl BinaryResourceParser {
         let package_count = reader.read_u32_le()? as usize;
         self.skip_unread_header(parent, reader)?;
 
-        let mut parser = ResChunkPullParser::new(reader.position(), parent.data_size(), reader.len());
+        let mut parser =
+            ResChunkPullParser::new(reader.position(), parent.data_size(), reader.len());
         while self.next_chunk(&mut parser, reader)? {
             match parser.chunk_type() {
                 RES_STRING_POOL_TYPE => self.parse_string_pool(&parser, reader)?,
@@ -315,7 +316,8 @@ impl BinaryResourceParser {
         }
         self.package_count += 1;
 
-        let mut parser = ResChunkPullParser::new(reader.position(), parent.data_size(), reader.len());
+        let mut parser =
+            ResChunkPullParser::new(reader.position(), parent.data_size(), reader.len());
         while self.next_chunk(&mut parser, reader)? {
             match parser.chunk_type() {
                 RES_STRING_POOL_TYPE => self.parse_string_pool(&parser, reader)?,
@@ -388,7 +390,15 @@ impl BinaryResourceParser {
         let entries_start = reader.read_u32_le()? as usize;
 
         if self.dependency_mode {
-            return self.parse_type_dependency(parser, reader, table, id, flags, entry_count, entries_start);
+            return self.parse_type_dependency(
+                parser,
+                reader,
+                table,
+                id,
+                flags,
+                entry_count,
+                entries_start,
+            );
         }
 
         let config = self.parse_config(reader)?;
@@ -592,7 +602,10 @@ impl BinaryResourceParser {
         let need_values = is_default && (type_name == "attr" || type_name == "^attr-private");
 
         // O(1) skip: for non-attr/non-default chunks where every entry_spec for this type is already known!
-        if !need_values && !is_sparse && self.current_pkg_mut(table).entry_spec_count(id) >= entry_count {
+        if !need_values
+            && !is_sparse
+            && self.current_pkg_mut(table).entry_spec_count(id) >= entry_count
+        {
             let _ = parser.skip_chunk(reader);
             return Ok(());
         }
@@ -927,8 +940,7 @@ impl BinaryResourceParser {
         data: i32,
     ) -> Result<Option<ResValue>> {
         if type_name == "id"
-            && (data == 0
-                || (val_type != TYPE_REFERENCE && val_type != TYPE_DYNAMIC_REFERENCE))
+            && (data == 0 || (val_type != TYPE_REFERENCE && val_type != TYPE_DYNAMIC_REFERENCE))
         {
             return Ok(Some(ResValue::CustomId));
         }
@@ -945,10 +957,12 @@ impl BinaryResourceParser {
                 .value_string_pool
                 .get_text(data)
                 .unwrap_or_else(|| ResText::Plain(String::new()));
-            if let ResText::Plain(ref s) = text {
-                if !s.is_empty() && !in_bag && type_name != "string" {
-                    return Ok(Some(ResValue::FileReference(s.clone())));
-                }
+            if let ResText::Plain(ref s) = text
+                && !s.is_empty()
+                && !in_bag
+                && type_name != "string"
+            {
+                return Ok(Some(ResValue::FileReference(s.clone())));
             }
             return Ok(Some(ResValue::Item(ResItem::String(text))));
         }
@@ -985,7 +999,8 @@ impl BinaryResourceParser {
 
         self.current_flag = Some(FeatureFlag::new(flag_name, flag_negated));
 
-        let mut parser = ResChunkPullParser::new(reader.position(), parent.data_size(), reader.len());
+        let mut parser =
+            ResChunkPullParser::new(reader.position(), parent.data_size(), reader.len());
         while self.next_chunk(&mut parser, reader)? {
             if parser.chunk_type() == RES_TABLE_TYPE_TYPE {
                 self.parse_type(&parser, reader, table)?;
@@ -1032,7 +1047,8 @@ impl BinaryResourceParser {
             return Ok(());
         }
         let mut policies: Vec<(u32, Vec<ResId>)> = Vec::new();
-        let mut parser = ResChunkPullParser::new(reader.position(), parent.data_size(), reader.len());
+        let mut parser =
+            ResChunkPullParser::new(reader.position(), parent.data_size(), reader.len());
         while self.next_chunk(&mut parser, reader)? {
             if parser.chunk_type() != RES_TABLE_OVERLAYABLE_POLICY_TYPE {
                 self.skip_unexpected_chunk(&parser, reader)?;
@@ -1140,7 +1156,8 @@ impl BinaryResourceParser {
         reader: &mut ByteReader<'_>,
     ) -> io::Result<()> {
         let bytes_read = reader.position().saturating_sub(parser.chunk_start());
-        let _ = self.read_exceeding_bytes("Chunk header", parser.header_size(), bytes_read, reader)?;
+        let _ =
+            self.read_exceeding_bytes("Chunk header", parser.header_size(), bytes_read, reader)?;
         Ok(())
     }
 
@@ -1169,7 +1186,10 @@ impl BinaryResourceParser {
     }
 
     #[inline]
-    fn current_pkg_mut<'a>(&self, table: &'a mut ResTableInner) -> &'a mut crate::res::table::ResPackage {
+    fn current_pkg_mut<'a>(
+        &self,
+        table: &'a mut ResTableInner,
+    ) -> &'a mut crate::res::table::ResPackage {
         &mut table
             .package_groups
             .get_mut(&self.current_pkg_id)

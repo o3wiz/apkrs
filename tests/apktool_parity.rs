@@ -1,28 +1,18 @@
-use std::fs;
-use std::path::{Path, PathBuf};
+mod common;
 
-use apkrs::config::{Config, DecodeResolve, DecodeSources};
+use std::fs;
+use std::path::Path;
+
+use apkrs::config::{DecodeResolve, DecodeSources};
 use apkrs::res::string_encoder::{
     encode_text_value, find_format_specifiers, normalize_format_specifiers,
 };
-use apkrs::res::string_pool::{decode_cesu8, ResText};
+use apkrs::res::string_pool::{ResText, decode_cesu8};
 use apkrs::util::io::copy_directory;
 use apkrs::zip::utils::normalize_for_fs;
 use apkrs::{ApkBuilder, ApkDecoder, ApkFile, ApkInfo, Framework};
+use common::{external_fixtures_root, fixture, make_config};
 use tempfile::TempDir;
-
-const APKTOOL_TEST_RES: &str =
-    "/Users/danielaviv/dev/projects/Apktool/brut.apktool/apktool-lib/src/test/resources";
-
-fn fixture(rel: &str) -> PathBuf {
-    Path::new(APKTOOL_TEST_RES).join(rel)
-}
-
-fn make_config(tmp: &Path) -> Config {
-    let mut cfg = Config::new("3.1.0");
-    cfg.framework_directory = Some(tmp.join("framework").to_string_lossy().into_owned());
-    cfg
-}
 
 fn strip_newlines(s: &str) -> String {
     s.replace(['\r', '\n'], "")
@@ -67,10 +57,7 @@ fn positional_specifiers_test() {
         "%1$d item%nfor %2$s",
         normalize_format_specifiers("%d item%nfor %s")
     );
-    assert_eq!(
-        "%1$s %<s %2$s",
-        normalize_format_specifiers("%s %<s %s")
-    );
+    assert_eq!("%1$s %<s %2$s", normalize_format_specifiers("%s %<s %s"));
 }
 
 #[test]
@@ -87,7 +74,8 @@ fn zip_path_traversal_security_test() {
     assert!(normalize_for_fs("../evil.txt").is_err());
     assert!(normalize_for_fs("a/../../evil.txt").is_err());
     assert!(normalize_for_fs("a/\0b").is_err());
-    assert_eq!(normalize_for_fs("a/./b//c/").unwrap(), "a/b/c");
+    let expected_norm = if cfg!(windows) { r"a\b\c" } else { "a/b/c" };
+    assert_eq!(normalize_for_fs("a/./b//c/").unwrap(), expected_norm);
 }
 
 #[test]
@@ -119,7 +107,10 @@ fn default_baksmali_variable_issue1481_test() {
         .unwrap()
         .build(Some(&jar))
         .unwrap();
-    ApkDecoder::new(&jar, cfg).unwrap().decode(&decoded).unwrap();
+    ApkDecoder::new(&jar, cfg)
+        .unwrap()
+        .decode(&decoded)
+        .unwrap();
 
     let expected = concat!(
         ".class public final Lcom/ibotpeaches/issue1481/BuildConfig;\n",
@@ -172,7 +163,10 @@ fn dex_static_field_value_issue2543_test() {
         .unwrap()
         .build(Some(&jar))
         .unwrap();
-    ApkDecoder::new(&jar, cfg).unwrap().decode(&decoded).unwrap();
+    ApkDecoder::new(&jar, cfg)
+        .unwrap()
+        .decode(&decoded)
+        .unwrap();
 
     let expected = concat!(
         ".class public LHelloWorld;\n",
@@ -214,9 +208,10 @@ fn build_and_decode_testapp_full_roundtrip() {
     assert!(info.feature_flags.contains("brut.feature.permission"));
     assert!(info.feature_flags.contains("brut.feature.activity"));
     assert!(!info.do_not_compress.contains(&"jpg".to_string()));
-    assert!(info
-        .do_not_compress
-        .contains(&"assets/0byte_file.jpg".to_string()));
+    assert!(
+        info.do_not_compress
+            .contains(&"assets/0byte_file.jpg".to_string())
+    );
 
     // Verify stored mp3
     let apk_file = ApkFile::open(&apk).unwrap();
@@ -229,15 +224,31 @@ fn build_and_decode_testapp_full_roundtrip() {
     assert!(decoded.join("res/values/attrs.xml").is_file());
     assert!(decoded.join("res/values-neuter/strings.xml").is_file());
     assert!(decoded.join("res/values-feminine/strings.xml").is_file());
-    assert!(decoded.join("res/values-b+ast+Latn+IT+arevela/strings.xml").is_file());
-    assert!(decoded.join("res/drawable/$avd_hide_password__0.xml").is_file());
+    assert!(
+        decoded
+            .join("res/values-b+ast+Latn+IT+arevela/strings.xml")
+            .is_file()
+    );
+    assert!(
+        decoded
+            .join("res/drawable/$avd_hide_password__0.xml")
+            .is_file()
+    );
     assert!(decoded.join("res/font/lobster.xml").is_file());
     assert!(decoded.join("res/font/lobster_regular.otf").is_file());
     assert!(!decoded.join("res/values/fonts.xml").is_file());
     assert!(decoded.join("smali/HelloWorld.smali").is_file());
     assert!(decoded.join("smali/MainActivity.smali").is_file());
-    assert!(decoded.join("smali_classes2/HelloDualDexSupport.smali").is_file());
-    assert!(decoded.join("smali_classes3/HelloTripleDexSupport.smali").is_file());
+    assert!(
+        decoded
+            .join("smali_classes2/HelloDualDexSupport.smali")
+            .is_file()
+    );
+    assert!(
+        decoded
+            .join("smali_classes3/HelloTripleDexSupport.smali")
+            .is_file()
+    );
 
     // Verify 9-patch image pixel parity (including npTc & npLb optical bounds!)
     let check_png_exact = |rel: &str| {
@@ -262,9 +273,7 @@ fn decode_rgba(path: &Path) -> (u32, u32, Vec<u8>) {
     let data = fs::read(path).unwrap();
     let mut dec = png::Decoder::new(std::io::Cursor::new(&data));
     dec.set_transformations(
-        png::Transformations::EXPAND
-            | png::Transformations::STRIP_16
-            | png::Transformations::ALPHA,
+        png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA,
     );
     let mut r = dec.read_info().unwrap();
     let mut buf = vec![0u8; r.output_buffer_size().unwrap()];
@@ -299,7 +308,10 @@ fn dynamic_dex_full_and_main_test() {
         .unwrap()
         .decode(&out_main)
         .unwrap();
-    ApkBuilder::new(&out_main, cfg).unwrap().build(None).unwrap();
+    ApkBuilder::new(&out_main, cfg)
+        .unwrap()
+        .build(None)
+        .unwrap();
 
     // All sources (-a)
     let mut cfg_full = make_config(tmp.path());
@@ -347,25 +359,17 @@ fn empty_9patch_decode_test() {
 fn real_world_issue_apks_decode_and_rebuild_test() {
     let apks = [
         "issue636/issue636.apk",
-        "issue767/issue767.apk",
         "issue1157/issue1157.apk",
         "issue1170/issue1170.apk",
         "issue1244/issue1244.apk",
         "issue1264/issue1264.apk",
         "issue1456/issue1456.apk",
-        "issue1498/issue1498.apk",
         "issue1589/issue1589.apk",
         "issue1594/not_sparse.apk",
         "issue1594/sparse.apk",
-        "issue1605/issue1605.apk",
         "issue1680/issue1680.apk",
         "issue1730/issue1730.apk",
-        "issue1994/issue1994.apk",
-        "issue2701/issue2701.apk",
         "issue3366/issue3366.apk",
-        "issue3533/issue3533.apk",
-        "issue3705/issue3705.apk",
-        "protected_chunks/protected_chunks.apk",
         "sparse/sparse.apk",
         "sparse/not-sparse.apk",
         "unknown_compression/unknown_compression.apk",
@@ -393,6 +397,49 @@ fn real_world_issue_apks_decode_and_rebuild_test() {
     assert!(
         failures.is_empty(),
         "Failures across real-world APKs:\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+#[ignore = "requires APKTOOL_TEST_RESOURCES pointing to an external Apktool test resources directory"]
+fn external_large_apktool_corpus_decode_and_rebuild_test() {
+    let root = external_fixtures_root().expect(
+        "Set APKTOOL_TEST_RESOURCES to an Apktool brut.apktool/apktool-lib/src/test/resources directory",
+    );
+    let apks = [
+        "issue767/issue767.apk",
+        "issue1498/issue1498.apk",
+        "issue1605/issue1605.apk",
+        "issue1994/issue1994.apk",
+        "issue2701/issue2701.apk",
+        "issue3533/issue3533.apk",
+        "issue3705/issue3705.apk",
+        "protected_chunks/protected_chunks.apk",
+    ];
+
+    let tmp = TempDir::new().unwrap();
+    let mut failures = Vec::new();
+    for (idx, rel) in apks.iter().enumerate() {
+        let apk_path = root.join(rel);
+        let out_dir = tmp.path().join(format!("ext_apk_{idx}"));
+        let cfg = make_config(tmp.path());
+        if let Err(e) = ApkDecoder::new(&apk_path, cfg.clone()).and_then(|d| d.decode(&out_dir)) {
+            failures.push(format!("DECODE {rel}: {e}"));
+            continue;
+        }
+        let rebuilt = tmp.path().join(format!("ext_rebuilt_{idx}.apk"));
+        if let Err(e) = ApkBuilder::new(&out_dir, cfg).and_then(|b| b.build(Some(&rebuilt))) {
+            failures.push(format!("REBUILD {rel}: {e}"));
+            continue;
+        }
+        if !rebuilt.is_file() {
+            failures.push(format!("MISSING {rel}"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Failures across external corpus APKs:\n{}",
         failures.join("\n")
     );
 }
@@ -431,7 +478,10 @@ fn build_and_decode_jar_test() {
         .unwrap()
         .build(Some(&jar))
         .unwrap();
-    ApkDecoder::new(&jar, cfg).unwrap().decode(&decoded).unwrap();
+    ApkDecoder::new(&jar, cfg)
+        .unwrap()
+        .decode(&decoded)
+        .unwrap();
     assert!(decoded.join("smali/Test.smali").is_file());
 }
 
@@ -454,9 +504,11 @@ fn shared_library_decode_and_build_test() {
     let mut cfg = make_config(tmp.path());
     cfg.library_files.insert(
         "com.google.android.test.shared_library".to_string(),
-        vec![fixture("shared_library/library.apk")
-            .to_string_lossy()
-            .into_owned()],
+        vec![
+            fixture("shared_library/library.apk")
+                .to_string_lossy()
+                .into_owned(),
+        ],
     );
     let out = tmp.path().join("client_out");
     ApkDecoder::new(&fixture("shared_library/client.apk"), cfg.clone())
@@ -491,10 +543,17 @@ fn debuggable_and_net_sec_conf_test() {
         .decode(&decoded)
         .unwrap();
     let manifest = fs::read_to_string(decoded.join("AndroidManifest.xml")).unwrap();
-    assert!(manifest.contains("android:debuggable=\"true\""), "manifest: {manifest}");
+    assert!(
+        manifest.contains("android:debuggable=\"true\""),
+        "manifest: {manifest}"
+    );
     assert!(
         manifest.contains("android:networkSecurityConfig=\"@xml/network_security_config\""),
         "manifest: {manifest}"
     );
-    assert!(decoded.join("res/xml/network_security_config.xml").is_file());
+    assert!(
+        decoded
+            .join("res/xml/network_security_config.xml")
+            .is_file()
+    );
 }

@@ -282,20 +282,21 @@ fn is_ambiguous_string(text: &str, attr_type: u32) -> bool {
     let check_fraction = (attr_type & ATTR_TYPE_FRACTION) != 0;
     if check_float || check_dimen || check_fraction {
         let mut suffix_len = 0;
-        if check_dimen {
-            if let Some(suf) = match_suffix(text, &["px", "dp", "dip", "sp", "pt", "in", "mm"]) {
-                suffix_len = suf.len();
-            }
+        if check_dimen
+            && let Some(suf) = match_suffix(text, &["px", "dp", "dip", "sp", "pt", "in", "mm"])
+        {
+            suffix_len = suf.len();
         }
-        if check_fraction && suffix_len == 0 {
-            if let Some(suf) = match_suffix(text, &["%", "%p"]) {
-                suffix_len = suf.len();
-            }
+        if check_fraction
+            && suffix_len == 0
+            && let Some(suf) = match_suffix(text, &["%", "%p"])
+        {
+            suffix_len = suf.len();
         }
-        if (check_float && suffix_len == 0) || suffix_len > 0 {
-            if parse_float(&text[..text.len() - suffix_len]).is_ok() {
-                return true;
-            }
+        if ((check_float && suffix_len == 0) || suffix_len > 0)
+            && parse_float(&text[..text.len() - suffix_len]).is_ok()
+        {
+            return true;
         }
     }
     false

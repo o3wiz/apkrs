@@ -17,9 +17,7 @@ pub fn decode_nine_patch(data: &[u8]) -> Result<Vec<u8>> {
 
     let mut decoder = png::Decoder::new(Cursor::new(data));
     decoder.set_transformations(
-        png::Transformations::EXPAND
-            | png::Transformations::STRIP_16
-            | png::Transformations::ALPHA,
+        png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA,
     );
     let mut reader = decoder
         .read_info()
@@ -119,7 +117,7 @@ pub fn decode_nine_patch(data: &[u8]) -> Result<Vec<u8>> {
     if np.x_divs.is_empty() {
         draw_h_line(&mut dst, dst_w, dst_h, 0, 1, wi, NinePatchData::COLOR_TICK);
     } else {
-        for pair in np.x_divs.chunks_exact(2) {
+        for pair in np.x_divs.as_chunks::<2>().0 {
             draw_h_line(
                 &mut dst,
                 dst_w,
@@ -135,7 +133,7 @@ pub fn decode_nine_patch(data: &[u8]) -> Result<Vec<u8>> {
     if np.y_divs.is_empty() {
         draw_v_line(&mut dst, dst_w, dst_h, 0, 1, hi, NinePatchData::COLOR_TICK);
     } else {
-        for pair in np.y_divs.chunks_exact(2) {
+        for pair in np.y_divs.as_chunks::<2>().0 {
             draw_v_line(
                 &mut dst,
                 dst_w,
@@ -151,16 +149,44 @@ pub fn decode_nine_patch(data: &[u8]) -> Result<Vec<u8>> {
     // Optional optical / layout bounds (red ticks on bottom & right borders)
     if let Some(lb) = lb {
         for i in 0..lb.left {
-            set_pixel(&mut dst, dst_w, dst_h, 1 + i, hi + 1, LayoutBounds::COLOR_TICK);
+            set_pixel(
+                &mut dst,
+                dst_w,
+                dst_h,
+                1 + i,
+                hi + 1,
+                LayoutBounds::COLOR_TICK,
+            );
         }
         for i in 0..lb.right {
-            set_pixel(&mut dst, dst_w, dst_h, wi - i, hi + 1, LayoutBounds::COLOR_TICK);
+            set_pixel(
+                &mut dst,
+                dst_w,
+                dst_h,
+                wi - i,
+                hi + 1,
+                LayoutBounds::COLOR_TICK,
+            );
         }
         for i in 0..lb.top {
-            set_pixel(&mut dst, dst_w, dst_h, wi + 1, 1 + i, LayoutBounds::COLOR_TICK);
+            set_pixel(
+                &mut dst,
+                dst_w,
+                dst_h,
+                wi + 1,
+                1 + i,
+                LayoutBounds::COLOR_TICK,
+            );
         }
         for i in 0..lb.bottom {
-            set_pixel(&mut dst, dst_w, dst_h, wi + 1, hi - i, LayoutBounds::COLOR_TICK);
+            set_pixel(
+                &mut dst,
+                dst_w,
+                dst_h,
+                wi + 1,
+                hi - i,
+                LayoutBounds::COLOR_TICK,
+            );
         }
     }
 

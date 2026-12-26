@@ -58,10 +58,10 @@ impl XmlElement {
 
     fn first_child_element_mut(&mut self, tag_name: &str) -> Option<&mut XmlElement> {
         for child in &mut self.children {
-            if let XmlNode::Element(el) = child {
-                if el.name == tag_name {
-                    return Some(el);
-                }
+            if let XmlNode::Element(el) = child
+                && el.name == tag_name
+            {
+                return Some(el);
             }
         }
         None
@@ -142,7 +142,10 @@ fn parse_xml_document(xml: &str) -> Result<XmlElement> {
                         "quot" => "\"".to_string(),
                         "apos" => "'".to_string(),
                         other => {
-                            if let Some(hex) = other.strip_prefix("#x").or_else(|| other.strip_prefix("#X")) {
+                            if let Some(hex) = other
+                                .strip_prefix("#x")
+                                .or_else(|| other.strip_prefix("#X"))
+                            {
                                 u32::from_str_radix(hex, 16)
                                     .ok()
                                     .and_then(char::from_u32)
@@ -276,7 +279,8 @@ pub fn inject_uses_sdk_tag(file: &Path, sdk_info: &SdkInfo) -> Result<()> {
         root.first_child_element_mut("uses-sdk").unwrap()
     } else {
         root.children.insert(0, XmlNode::Text("\n    ".to_string()));
-        root.children.insert(1, XmlNode::Element(XmlElement::new("uses-sdk")));
+        root.children
+            .insert(1, XmlNode::Element(XmlElement::new("uses-sdk")));
         changed = true;
         match &mut root.children[1] {
             XmlNode::Element(el) => el,
@@ -284,20 +288,20 @@ pub fn inject_uses_sdk_tag(file: &Path, sdk_info: &SdkInfo) -> Result<()> {
         }
     };
 
-    if let Some(ref min_sdk) = sdk_info.min_sdk_version {
-        if uses_sdk.set_attr("android:minSdkVersion", min_sdk.clone()) {
-            changed = true;
-        }
+    if let Some(ref min_sdk) = sdk_info.min_sdk_version
+        && uses_sdk.set_attr("android:minSdkVersion", min_sdk.clone())
+    {
+        changed = true;
     }
-    if let Some(ref target_sdk) = sdk_info.target_sdk_version {
-        if uses_sdk.set_attr("android:targetSdkVersion", target_sdk.clone()) {
-            changed = true;
-        }
+    if let Some(ref target_sdk) = sdk_info.target_sdk_version
+        && uses_sdk.set_attr("android:targetSdkVersion", target_sdk.clone())
+    {
+        changed = true;
     }
-    if let Some(ref max_sdk) = sdk_info.max_sdk_version {
-        if uses_sdk.set_attr("android:maxSdkVersion", max_sdk.clone()) {
-            changed = true;
-        }
+    if let Some(ref max_sdk) = sdk_info.max_sdk_version
+        && uses_sdk.set_attr("android:maxSdkVersion", max_sdk.clone())
+    {
+        changed = true;
     }
 
     if changed {
@@ -314,10 +318,10 @@ pub fn inject_version_attributes(file: &Path, version_info: &VersionInfo) -> Res
     if vc >= 0 && root.set_attr("android:versionCode", vc.to_string()) {
         changed = true;
     }
-    if let Some(ref vn) = version_info.version_name {
-        if root.set_attr("android:versionName", vn.clone()) {
-            changed = true;
-        }
+    if let Some(ref vn) = version_info.version_name
+        && root.set_attr("android:versionName", vn.clone())
+    {
+        changed = true;
     }
     if changed {
         save_xml_document(&root, file)?;
@@ -376,13 +380,18 @@ fn inject_network_security_config_xml(file: &Path) -> Result<()> {
     }
     let base_config = root.first_child_element_mut("base-config").unwrap();
 
-    if base_config.first_child_element_mut("trust-anchors").is_none() {
+    if base_config
+        .first_child_element_mut("trust-anchors")
+        .is_none()
+    {
         base_config
             .children
             .push(XmlNode::Element(XmlElement::new("trust-anchors")));
         changed = true;
     }
-    let trust_anchors = base_config.first_child_element_mut("trust-anchors").unwrap();
+    let trust_anchors = base_config
+        .first_child_element_mut("trust-anchors")
+        .unwrap();
 
     let mut has_system = false;
     let mut has_user = false;
@@ -434,12 +443,11 @@ pub fn replace_references_in_attributes(file: &Path, apk_dir: &Path) -> Result<(
                 continue;
             };
             if el.name == "provider" {
-                if let Some(val) = el.get_attr("android:authorities").map(|s| s.to_string()) {
-                    if let Some(resolved) = pull_value_from_strings(apk_dir, &val)? {
-                        if el.set_attr("android:authorities", resolved) {
-                            changed = true;
-                        }
-                    }
+                if let Some(val) = el.get_attr("android:authorities").map(|s| s.to_string())
+                    && let Some(resolved) = pull_value_from_strings(apk_dir, &val)?
+                    && el.set_attr("android:authorities", resolved)
+                {
+                    changed = true;
                 }
             } else if el.name == "activity" {
                 for act_child in &mut el.children {
@@ -457,12 +465,10 @@ pub fn replace_references_in_attributes(file: &Path, apk_dir: &Path) -> Result<(
                             continue;
                         }
                         if let Some(val) = data_el.get_attr("android:scheme").map(|s| s.to_string())
+                            && let Some(resolved) = pull_value_from_strings(apk_dir, &val)?
+                            && data_el.set_attr("android:scheme", resolved)
                         {
-                            if let Some(resolved) = pull_value_from_strings(apk_dir, &val)? {
-                                if data_el.set_attr("android:scheme", resolved) {
-                                    changed = true;
-                                }
-                            }
+                            changed = true;
                         }
                     }
                 }

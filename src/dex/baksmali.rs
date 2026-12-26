@@ -8,8 +8,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::dex::mutf8::{write_smali_escaped_char, write_smali_escaped_string};
 use crate::dex::opcodes::{
-    method_handle_type_name, write_access_flags, AccessContext, InstrFormat, RefType, ACC_STATIC,
-    OPCODES,
+    ACC_STATIC, AccessContext, InstrFormat, OPCODES, RefType, method_handle_type_name,
+    write_access_flags,
 };
 use crate::dex::reader::{
     AnnotationItem, ClassDef, CodeItem, DebugEvent, DexFile, EncodedAnnotation, EncodedValue,
@@ -113,7 +113,6 @@ pub fn disassemble_class_into(
     debug_mode: bool,
     out: &mut String,
 ) -> Result<()> {
-
     // .class
     out.push_str(".class ");
     write_access_flags(cdef.access_flags, AccessContext::Class, out);
@@ -217,7 +216,16 @@ pub fn disassemble_class_into(
             }
             let anns = method_anns.get(&m.method_idx).copied().unwrap_or(&[]);
             let panns = param_anns.get(&m.method_idx).copied().unwrap_or(&[]);
-            write_method(dex, m.method_idx, m.access_flags, m.code_off, anns, panns, debug_mode, out)?;
+            write_method(
+                dex,
+                m.method_idx,
+                m.access_flags,
+                m.code_off,
+                anns,
+                panns,
+                debug_mode,
+                out,
+            )?;
         }
     }
 
@@ -230,7 +238,16 @@ pub fn disassemble_class_into(
             }
             let anns = method_anns.get(&m.method_idx).copied().unwrap_or(&[]);
             let panns = param_anns.get(&m.method_idx).copied().unwrap_or(&[]);
-            write_method(dex, m.method_idx, m.access_flags, m.code_off, anns, panns, debug_mode, out)?;
+            write_method(
+                dex,
+                m.method_idx,
+                m.access_flags,
+                m.code_off,
+                anns,
+                panns,
+                debug_mode,
+                out,
+            )?;
         }
     }
 
@@ -259,11 +276,11 @@ fn collect_clinit_sput_fields(
         let mut pc = 0;
         while pc < insns.len() {
             let unit = insns[pc];
-            if unit == 0x0100 || unit == 0x0200 || unit == 0x0300 {
-                if let Some(len) = payload_code_units(insns, pc) {
-                    pc += len;
-                    continue;
-                }
+            if (unit == 0x0100 || unit == 0x0200 || unit == 0x0300)
+                && let Some(len) = payload_code_units(insns, pc)
+            {
+                pc += len;
+                continue;
             }
             let op = (unit & 0xFF) as u8;
             let width = OPCODES[op as usize].format.code_units();
@@ -411,18 +428,13 @@ fn write_method(
 
 #[derive(Debug, Clone)]
 enum PayloadKind {
-    PackedSwitch {
-        first_key: i32,
-        targets: Vec<usize>,
-    },
-    SparseSwitch {
-        entries: Vec<(i32, usize)>,
-    },
-    ArrayData {
-        element_width: u16,
-        bytes: Vec<u8>,
-    },
+    PackedSwitch { first_key: i32, targets: Vec<usize> },
+    SparseSwitch { entries: Vec<(i32, usize)> },
+    ArrayData { element_width: u16, bytes: Vec<u8> },
 }
+
+type CatchHandlers = Vec<(Option<u32>, String)>;
+type TryEndEntry = (String, CatchHandlers);
 
 struct Labels {
     cond: BTreeMap<usize, String>,
@@ -433,7 +445,7 @@ struct Labels {
     sswitch_data: BTreeMap<usize, String>,
     array_data: BTreeMap<usize, String>,
     try_start: BTreeMap<usize, Vec<String>>,
-    try_end: BTreeMap<usize, Vec<(String, Vec<(Option<u32>, String)>)>>,
+    try_end: BTreeMap<usize, Vec<TryEndEntry>>,
     catch_label: BTreeMap<usize, String>,
     catchall_label: BTreeMap<usize, String>,
 }
@@ -460,11 +472,11 @@ fn write_code_body(
     let mut pc = 0usize;
     while pc < insns.len() {
         let unit = insns[pc];
-        if unit == 0x0100 || unit == 0x0200 || unit == 0x0300 {
-            if let Some(len) = payload_code_units(insns, pc) {
-                pc += len;
-                continue;
-            }
+        if (unit == 0x0100 || unit == 0x0200 || unit == 0x0300)
+            && let Some(len) = payload_code_units(insns, pc)
+        {
+            pc += len;
+            continue;
         }
         let op = (unit & 0xFF) as u8;
         let info = &OPCODES[op as usize];
@@ -529,13 +541,7 @@ fn write_code_body(
                     targets.push(tgt);
                 }
             }
-            payloads.insert(
-                payload_pc,
-                PayloadKind::PackedSwitch {
-                    first_key,
-                    targets,
-                },
-            );
+            payloads.insert(payload_pc, PayloadKind::PackedSwitch { first_key, targets });
         }
     }
     for (&payload_pc, &switch_pc) in &sswitch_data_pcs {
@@ -553,10 +559,7 @@ fn write_code_body(
                     entries.push((key, tgt));
                 }
             }
-            payloads.insert(
-                payload_pc,
-                PayloadKind::SparseSwitch { entries },
-            );
+            payloads.insert(payload_pc, PayloadKind::SparseSwitch { entries });
         }
     }
     for &payload_pc in array_data_pcs.keys() {
@@ -613,10 +616,14 @@ fn write_code_body(
         labels.sswitch.insert(p, format!(":sswitch_{idx}"));
     }
     for (idx, &p) in pswitch_data_pcs.keys().enumerate() {
-        labels.pswitch_data.insert(p, format!(":pswitch_data_{idx}"));
+        labels
+            .pswitch_data
+            .insert(p, format!(":pswitch_data_{idx}"));
     }
     for (idx, &p) in sswitch_data_pcs.keys().enumerate() {
-        labels.sswitch_data.insert(p, format!(":sswitch_data_{idx}"));
+        labels
+            .sswitch_data
+            .insert(p, format!(":sswitch_data_{idx}"));
     }
     for (idx, &p) in array_data_pcs.keys().enumerate() {
         labels.array_data.insert(p, format!(":array_{idx}"));
@@ -654,12 +661,16 @@ fn write_code_body(
                 catches.push((Some(type_idx), lbl.clone()));
             }
         }
-        if let Some(addr) = h.catch_all_addr {
-            if let Some(lbl) = labels.catchall_label.get(&(addr as usize)) {
-                catches.push((None, lbl.clone()));
-            }
+        if let Some(addr) = h.catch_all_addr
+            && let Some(lbl) = labels.catchall_label.get(&(addr as usize))
+        {
+            catches.push((None, lbl.clone()));
         }
-        labels.try_end.entry(end).or_default().push((end_lbl, catches));
+        labels
+            .try_end
+            .entry(end)
+            .or_default()
+            .push((end_lbl, catches));
     }
 
     // Group debug events by code address
@@ -682,20 +693,20 @@ fn write_code_body(
 
         // Check if this PC is a payload
         let unit = insns[pc];
-        if unit == 0x0100 || unit == 0x0200 || unit == 0x0300 {
-            if let Some(len) = payload_code_units(insns, pc) {
-                if let Some(payload) = payloads.get(&pc) {
-                    emit_payload(payload, &labels, out);
-                } else {
-                    // Unreferenced payload -> emit nop(s) or skip cleanly
-                    out.push_str("    nop\n");
-                }
-                pc += len;
-                if pc < insns.len() {
-                    out.push('\n');
-                }
-                continue;
+        if (unit == 0x0100 || unit == 0x0200 || unit == 0x0300)
+            && let Some(len) = payload_code_units(insns, pc)
+        {
+            if let Some(payload) = payloads.get(&pc) {
+                emit_payload(payload, &labels, out);
+            } else {
+                // Unreferenced payload -> emit nop(s) or skip cleanly
+                out.push_str("    nop\n");
             }
+            pc += len;
+            if pc < insns.len() {
+                out.push('\n');
+            }
+            continue;
         }
 
         let op = (unit & 0xFF) as u8;
@@ -878,7 +889,7 @@ fn emit_payload(payload: &PayloadKind, labels: &Labels, out: &mut String) {
                     }
                 }
                 2 => {
-                    for chunk in bytes.chunks_exact(2) {
+                    for chunk in bytes.as_chunks::<2>().0 {
                         let v = i16::from_le_bytes([chunk[0], chunk[1]]);
                         out.push_str("        ");
                         write_hex_i16_s(v, out);
@@ -886,7 +897,7 @@ fn emit_payload(payload: &PayloadKind, labels: &Labels, out: &mut String) {
                     }
                 }
                 4 => {
-                    for chunk in bytes.chunks_exact(4) {
+                    for chunk in bytes.as_chunks::<4>().0 {
                         let v = i32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                         out.push_str("        ");
                         write_hex_i32(v, out);
@@ -894,7 +905,7 @@ fn emit_payload(payload: &PayloadKind, labels: &Labels, out: &mut String) {
                     }
                 }
                 8 => {
-                    for chunk in bytes.chunks_exact(8) {
+                    for chunk in bytes.as_chunks::<8>().0 {
                         let v = i64::from_le_bytes([
                             chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6],
                             chunk[7],
@@ -960,19 +971,37 @@ fn emit_instruction(
             let off = (unit >> 8) as u8 as i8 as isize;
             let target = (pc as isize + off) as usize;
             out.push(' ');
-            out.push_str(labels.goto.get(&target).map(|s| s.as_str()).unwrap_or(":goto_0"));
+            out.push_str(
+                labels
+                    .goto
+                    .get(&target)
+                    .map(|s| s.as_str())
+                    .unwrap_or(":goto_0"),
+            );
         }
         InstrFormat::F20t => {
             let off = insns[pc + 1] as i16 as isize;
             let target = (pc as isize + off) as usize;
             out.push(' ');
-            out.push_str(labels.goto.get(&target).map(|s| s.as_str()).unwrap_or(":goto_0"));
+            out.push_str(
+                labels
+                    .goto
+                    .get(&target)
+                    .map(|s| s.as_str())
+                    .unwrap_or(":goto_0"),
+            );
         }
         InstrFormat::F30t => {
             let off = read_i32_units(insns, pc + 1) as isize;
             let target = (pc as isize + off) as usize;
             out.push(' ');
-            out.push_str(labels.goto.get(&target).map(|s| s.as_str()).unwrap_or(":goto_0"));
+            out.push_str(
+                labels
+                    .goto
+                    .get(&target)
+                    .map(|s| s.as_str())
+                    .unwrap_or(":goto_0"),
+            );
         }
         InstrFormat::F22x => {
             let a = (unit >> 8) & 0xFF;
@@ -997,7 +1026,13 @@ fn emit_instruction(
             out.push(' ');
             write_reg(a, first_param, out);
             out.push_str(", ");
-            out.push_str(labels.cond.get(&target).map(|s| s.as_str()).unwrap_or(":cond_0"));
+            out.push_str(
+                labels
+                    .cond
+                    .get(&target)
+                    .map(|s| s.as_str())
+                    .unwrap_or(":cond_0"),
+            );
         }
         InstrFormat::F22t => {
             let a = (unit >> 8) & 0xF;
@@ -1009,7 +1044,13 @@ fn emit_instruction(
             out.push_str(", ");
             write_reg(b, first_param, out);
             out.push_str(", ");
-            out.push_str(labels.cond.get(&target).map(|s| s.as_str()).unwrap_or(":cond_0"));
+            out.push_str(
+                labels
+                    .cond
+                    .get(&target)
+                    .map(|s| s.as_str())
+                    .unwrap_or(":cond_0"),
+            );
         }
         InstrFormat::F21s => {
             let a = (unit >> 8) & 0xFF;
@@ -1119,9 +1160,21 @@ fn emit_instruction(
             write_reg(a, first_param, out);
             out.push_str(", ");
             let lbl = match op {
-                0x26 => labels.array_data.get(&target).map(|s| s.as_str()).unwrap_or(":array_0"),
-                0x2b => labels.pswitch_data.get(&target).map(|s| s.as_str()).unwrap_or(":pswitch_data_0"),
-                0x2c => labels.sswitch_data.get(&target).map(|s| s.as_str()).unwrap_or(":sswitch_data_0"),
+                0x26 => labels
+                    .array_data
+                    .get(&target)
+                    .map(|s| s.as_str())
+                    .unwrap_or(":array_0"),
+                0x2b => labels
+                    .pswitch_data
+                    .get(&target)
+                    .map(|s| s.as_str())
+                    .unwrap_or(":pswitch_data_0"),
+                0x2c => labels
+                    .sswitch_data
+                    .get(&target)
+                    .map(|s| s.as_str())
+                    .unwrap_or(":sswitch_data_0"),
                 _ => ":unknown",
             };
             out.push_str(lbl);
@@ -1131,7 +1184,13 @@ fn emit_instruction(
             let g = (unit >> 8) & 0xF;
             let idx = insns[pc + 1] as u32;
             let u2 = insns[pc + 2];
-            let regs = [u2 & 0xF, (u2 >> 4) & 0xF, (u2 >> 8) & 0xF, (u2 >> 12) & 0xF, g];
+            let regs = [
+                u2 & 0xF,
+                (u2 >> 4) & 0xF,
+                (u2 >> 8) & 0xF,
+                (u2 >> 12) & 0xF,
+                g,
+            ];
             out.push_str(" {");
             for (i, &r) in regs.iter().take(reg_count.min(5)).enumerate() {
                 if i > 0 {
@@ -1143,7 +1202,7 @@ fn emit_instruction(
             write_ref(dex, info.ref_type, idx, out);
         }
         InstrFormat::F3rc => {
-            let reg_count = ((unit >> 8) & 0xFF) as u16;
+            let reg_count = (unit >> 8) & 0xFF;
             let idx = insns[pc + 1] as u32;
             let start_reg = insns[pc + 2];
             out.push_str(" {");
@@ -1161,7 +1220,13 @@ fn emit_instruction(
             let method_idx = insns[pc + 1] as u32;
             let u2 = insns[pc + 2];
             let proto_idx = insns[pc + 3] as u32;
-            let regs = [u2 & 0xF, (u2 >> 4) & 0xF, (u2 >> 8) & 0xF, (u2 >> 12) & 0xF, g];
+            let regs = [
+                u2 & 0xF,
+                (u2 >> 4) & 0xF,
+                (u2 >> 8) & 0xF,
+                (u2 >> 12) & 0xF,
+                g,
+            ];
             out.push_str(" {");
             for (i, &r) in regs.iter().take(reg_count.min(5)).enumerate() {
                 if i > 0 {
@@ -1175,7 +1240,7 @@ fn emit_instruction(
             out.push_str(&dex.format_proto(proto_idx));
         }
         InstrFormat::F4rcc => {
-            let reg_count = ((unit >> 8) & 0xFF) as u16;
+            let reg_count = (unit >> 8) & 0xFF;
             let method_idx = insns[pc + 1] as u32;
             let start_reg = insns[pc + 2];
             let proto_idx = insns[pc + 3] as u32;
@@ -1245,10 +1310,10 @@ fn write_call_site(dex: &DexFile<'_>, idx: u32, out: &mut String) {
                 write_encoded_value(dex, extra, "", out);
             }
             out.push_str(")@");
-            if let EncodedValue::MethodHandle(mh_idx) = vals[0] {
-                if let Some(mh) = dex.method_handle(mh_idx) {
-                    out.push_str(&dex.format_method(mh.field_or_method_id as u32));
-                }
+            if let EncodedValue::MethodHandle(mh_idx) = vals[0]
+                && let Some(mh) = dex.method_handle(mh_idx)
+            {
+                out.push_str(&dex.format_method(mh.field_or_method_id as u32));
             }
             return;
         }
@@ -1346,7 +1411,11 @@ fn write_java_float(v: f32, out: &mut String) {
     if v.is_nan() {
         out.push_str("NaN");
     } else if v.is_infinite() {
-        out.push_str(if v.is_sign_negative() { "-Infinity" } else { "Infinity" });
+        out.push_str(if v.is_sign_negative() {
+            "-Infinity"
+        } else {
+            "Infinity"
+        });
     } else if v == 0.0 {
         out.push_str(if v.is_sign_negative() { "-0.0" } else { "0.0" });
     } else {
@@ -1378,7 +1447,11 @@ fn write_java_double(v: f64, out: &mut String) {
     if v.is_nan() {
         out.push_str("NaN");
     } else if v.is_infinite() {
-        out.push_str(if v.is_sign_negative() { "-Infinity" } else { "Infinity" });
+        out.push_str(if v.is_sign_negative() {
+            "-Infinity"
+        } else {
+            "Infinity"
+        });
     } else if v == 0.0 {
         out.push_str(if v.is_sign_negative() { "-0.0" } else { "0.0" });
     } else {

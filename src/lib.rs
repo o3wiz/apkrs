@@ -1,4 +1,4 @@
-pub const VERSION: &str = "3.1.0";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const SMALI_VERSION: &str = "3.0.10-rs";
 pub const BAKSMALI_VERSION: &str = "3.0.10-rs";
 

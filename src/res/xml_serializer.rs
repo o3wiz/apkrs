@@ -131,13 +131,9 @@ impl ResXmlSerializer {
                 && (include_default || !self.namespace_stack[i].0.is_empty())
             {
                 let candidate = &self.namespace_stack[i].0;
-                let mut shadowed = false;
-                for j in (i + 1)..count {
-                    if self.namespace_stack[j].0 == *candidate {
-                        shadowed = true;
-                        break;
-                    }
-                }
+                let shadowed = self.namespace_stack[i + 1..count]
+                    .iter()
+                    .any(|(prefix, _)| prefix == candidate);
                 if !shadowed {
                     return Some(candidate.clone());
                 }
@@ -341,13 +337,15 @@ impl ResXmlSerializer {
                 '>' if prev == ']' && prev2 == ']' => self.buf.extend_from_slice(b"&gt;"),
                 '\n' | '\r' | '\t' | '"' | '>' => {
                     let mut tmp = [0u8; 4];
-                    self.buf.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
+                    self.buf
+                        .extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
                 }
                 _ => {
                     let cp = ch as u32;
                     if cp > 0xFFFF || is_printable_u16(cp as u16) {
                         let mut tmp = [0u8; 4];
-                        self.buf.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
+                        self.buf
+                            .extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
                     } else {
                         log_w!("Illegal character (U+{:04x})", cp);
                     }

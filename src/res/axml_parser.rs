@@ -5,20 +5,20 @@ use crate::log_d;
 use crate::log_w;
 use crate::meta::ApkInfo;
 use crate::res::chunk::{
-    ResChunkPullParser, RES_NULL_TYPE, RES_STRING_POOL_TYPE, RES_XML_CDATA_TYPE,
-    RES_XML_END_ELEMENT_TYPE, RES_XML_END_NAMESPACE_TYPE, RES_XML_FIRST_CHUNK_TYPE,
-    RES_XML_LAST_CHUNK_TYPE, RES_XML_RESOURCE_MAP_TYPE, RES_XML_START_ELEMENT_TYPE,
-    RES_XML_START_NAMESPACE_TYPE, RES_XML_TYPE,
+    RES_NULL_TYPE, RES_STRING_POOL_TYPE, RES_XML_CDATA_TYPE, RES_XML_END_ELEMENT_TYPE,
+    RES_XML_END_NAMESPACE_TYPE, RES_XML_FIRST_CHUNK_TYPE, RES_XML_LAST_CHUNK_TYPE,
+    RES_XML_RESOURCE_MAP_TYPE, RES_XML_START_ELEMENT_TYPE, RES_XML_START_NAMESPACE_TYPE,
+    RES_XML_TYPE, ResChunkPullParser,
 };
 use crate::res::data::FeatureFlag;
 use crate::res::id::ResId;
 use crate::res::string_pool::ResStringPool;
-use crate::res::table::{ResTable, APP_PACKAGE_ID, SYS_PACKAGE_ID};
+use crate::res::table::{APP_PACKAGE_ID, ResTable, SYS_PACKAGE_ID};
 use crate::res::value::{
     ResAttribute, ResItem, TYPE_ATTRIBUTE, TYPE_DYNAMIC_ATTRIBUTE, TYPE_DYNAMIC_REFERENCE,
     TYPE_NULL, TYPE_REFERENCE, TYPE_STRING,
 };
-use crate::res::xml_serializer::{ResXmlSerializer, ANDROID_RES_NS, ANDROID_RES_NS_AUTO};
+use crate::res::xml_serializer::{ANDROID_RES_NS, ANDROID_RES_NS_AUTO, ResXmlSerializer};
 use crate::util::binary::ByteReader;
 
 const FLAG_EXT_SIZE: usize = 8;
@@ -126,7 +126,9 @@ pub fn decode_binary_xml(
     let has_root = next_chunk(&mut root_parser, &mut reader)
         .map_err(|e| ApktoolError::RawXmlEncountered(e.to_string()))?;
     if !has_root {
-        return Err(ApktoolError::RawXmlEncountered("Input file is empty.".into()));
+        return Err(ApktoolError::RawXmlEncountered(
+            "Input file is empty.".into(),
+        ));
     }
     if root_parser.chunk_type() != RES_XML_TYPE {
         return Err(ApktoolError::RawXmlEncountered(format!(
@@ -337,65 +339,74 @@ pub fn decode_binary_xml(
                 let mut decoded_attrs: Vec<(Option<String>, String, String)> =
                     Vec::with_capacity(total_attrs);
                 for i in 0..total_attrs {
-                    let (a_ns, a_name, a_val) = if let Some(fe) = flag_ext.filter(|_| i == attrs.len())
-                    {
-                        let val = string_pool
-                            .get_string(fe.flag_name_index)
-                            .map(|s| FeatureFlag::format(s, fe.flag_negated))
-                            .unwrap_or_default();
-                        (Some(ANDROID_RES_NS.to_string()), "featureFlag".to_string(), val)
-                    } else {
-                        let attr = attrs[i];
-                        let name_id = get_attr_res_id(&resource_map, attr.name);
-                        let ns_str = resolve_attr_ns(&string_pool, attr.ns, name_id);
-                        let name_str = resolve_attr_name(
-                            &string_pool,
-                            &namespaces,
-                            attr,
-                            name_id,
-                            table,
-                            skip_unresolved,
-                            &mut first_error,
-                        );
-                        let val_str = resolve_attr_value(
-                            &string_pool,
-                            &namespaces,
-                            attr,
-                            name_id,
-                            table,
-                            &default_attr,
-                            has_raw_values,
-                            ignore_raw_values,
-                            &mut first_error,
-                        );
-                        (normalize_ns(ns_str.as_deref()).map(|s| s.to_string()), name_str, val_str)
-                    };
+                    let (a_ns, a_name, a_val) =
+                        if let Some(fe) = flag_ext.filter(|_| i == attrs.len()) {
+                            let val = string_pool
+                                .get_string(fe.flag_name_index)
+                                .map(|s| FeatureFlag::format(s, fe.flag_negated))
+                                .unwrap_or_default();
+                            (
+                                Some(ANDROID_RES_NS.to_string()),
+                                "featureFlag".to_string(),
+                                val,
+                            )
+                        } else {
+                            let attr = attrs[i];
+                            let name_id = get_attr_res_id(&resource_map, attr.name);
+                            let ns_str = resolve_attr_ns(&string_pool, attr.ns, name_id);
+                            let name_str = resolve_attr_name(
+                                &string_pool,
+                                &namespaces,
+                                attr,
+                                name_id,
+                                table,
+                                skip_unresolved,
+                                &mut first_error,
+                            );
+                            let val_str = resolve_attr_value(
+                                &string_pool,
+                                &namespaces,
+                                attr,
+                                name_id,
+                                table,
+                                &default_attr,
+                                has_raw_values,
+                                ignore_raw_values,
+                                &mut first_error,
+                            );
+                            (
+                                normalize_ns(ns_str.as_deref()).map(|s| s.to_string()),
+                                name_str,
+                                val_str,
+                            )
+                        };
                     decoded_attrs.push((a_ns, a_name, a_val));
                 }
 
                 // ManifestPullEventHandler: handle <uses-sdk> at depth == 2
-                if let Some((ref mut apk_info, analysis_mode)) = manifest_ctx {
-                    if depth == 2 && tag_name == "uses-sdk" {
-                        for (a_ns, a_name, a_val) in &decoded_attrs {
-                            if a_ns.as_deref() == Some(ANDROID_RES_NS) {
-                                match a_name.as_str() {
-                                    "minSdkVersion" => {
-                                        apk_info.sdk_info.min_sdk_version = Some(a_val.clone());
-                                    }
-                                    "targetSdkVersion" => {
-                                        apk_info.sdk_info.target_sdk_version = Some(a_val.clone());
-                                    }
-                                    "maxSdkVersion" => {
-                                        apk_info.sdk_info.max_sdk_version = Some(a_val.clone());
-                                    }
-                                    _ => {}
+                if let Some((ref mut apk_info, analysis_mode)) = manifest_ctx
+                    && depth == 2
+                    && tag_name == "uses-sdk"
+                {
+                    for (a_ns, a_name, a_val) in &decoded_attrs {
+                        if a_ns.as_deref() == Some(ANDROID_RES_NS) {
+                            match a_name.as_str() {
+                                "minSdkVersion" => {
+                                    apk_info.sdk_info.min_sdk_version = Some(a_val.clone());
                                 }
+                                "targetSdkVersion" => {
+                                    apk_info.sdk_info.target_sdk_version = Some(a_val.clone());
+                                }
+                                "maxSdkVersion" => {
+                                    apk_info.sdk_info.max_sdk_version = Some(a_val.clone());
+                                }
+                                _ => {}
                             }
                         }
-                        if !analysis_mode {
-                            skip_uses_sdk_depth = true;
-                            continue;
-                        }
+                    }
+                    if !analysis_mode {
+                        skip_uses_sdk_depth = true;
+                        continue;
                     }
                 }
 
@@ -411,23 +422,24 @@ pub fn decode_binary_xml(
                 for (a_ns, a_name, a_val) in decoded_attrs {
                     // ManifestPullEventHandler onAttribute
                     let mut skip_attr = false;
-                    if let Some((ref mut apk_info, analysis_mode)) = manifest_ctx {
-                        if depth == 1 && tag_name == "manifest" {
-                            if a_ns.is_none() && a_name == "package" {
-                                apk_info.resources_info.package_name = Some(a_val.clone());
-                            } else if a_ns.as_deref() == Some(ANDROID_RES_NS) {
-                                if a_name == "versionCode" {
-                                    if let Ok(vc) = a_val.parse::<i32>() {
-                                        apk_info.version_info.version_code = Some(vc);
-                                        if !analysis_mode {
-                                            skip_attr = true;
-                                        }
-                                    }
-                                } else if a_name == "versionName" {
-                                    apk_info.version_info.version_name = Some(a_val.clone());
+                    if let Some((ref mut apk_info, analysis_mode)) = manifest_ctx
+                        && depth == 1
+                        && tag_name == "manifest"
+                    {
+                        if a_ns.is_none() && a_name == "package" {
+                            apk_info.resources_info.package_name = Some(a_val.clone());
+                        } else if a_ns.as_deref() == Some(ANDROID_RES_NS) {
+                            if a_name == "versionCode" {
+                                if let Ok(vc) = a_val.parse::<i32>() {
+                                    apk_info.version_info.version_code = Some(vc);
                                     if !analysis_mode {
                                         skip_attr = true;
                                     }
+                                }
+                            } else if a_name == "versionName" {
+                                apk_info.version_info.version_name = Some(a_val.clone());
+                                if !analysis_mode {
+                                    skip_attr = true;
                                 }
                             }
                         }
@@ -530,10 +542,10 @@ fn resolve_attr_ns(pool: &ResStringPool, attr_ns: i32, name_id: ResId) -> Option
         }
         return None;
     }
-    if let Some(uri) = pool.get_string(attr_ns) {
-        if !uri.is_empty() {
-            return Some(uri.to_string());
-        }
+    if let Some(uri) = pool.get_string(attr_ns)
+        && !uri.is_empty()
+    {
+        return Some(uri.to_string());
     }
     if name_id.pkg_id() == APP_PACKAGE_ID {
         Some(ANDROID_RES_NS_AUTO.to_string())
@@ -554,10 +566,10 @@ fn resolve_attr_name(
     if attr.name < 0 {
         return String::new();
     }
-    if !name_id.is_null() {
-        if let Ok(Some((_, _, _, resolved_name))) = table.resolve_spec_info(name_id) {
-            return resolved_name;
-        }
+    if !name_id.is_null()
+        && let Ok(Some((_, _, _, resolved_name))) = table.resolve_spec_info(name_id)
+    {
+        return resolved_name;
     }
 
     let name = pool.get_string(attr.name).unwrap_or("").to_string();
@@ -603,19 +615,20 @@ fn resolve_attr_value(
     ignore_raw_values: bool,
     first_error: &mut Option<ApktoolError>,
 ) -> String {
-    if has_raw_values && !ignore_raw_values {
-        if let Some(raw) = pool.get_string(attr.raw_value) {
-            return raw.to_string();
-        }
+    if has_raw_values
+        && !ignore_raw_values
+        && let Some(raw) = pool.get_string(attr.raw_value)
+    {
+        return raw.to_string();
     }
 
     let pkg_id = match table.main_package_id() {
         Some(id) => id,
         None => {
-            if let Err(e) = table.ensure_package_group_loaded(SYS_PACKAGE_ID) {
-                if first_error.is_none() {
-                    *first_error = Some(e);
-                }
+            if let Err(e) = table.ensure_package_group_loaded(SYS_PACKAGE_ID)
+                && first_error.is_none()
+            {
+                *first_error = Some(e);
             }
             SYS_PACKAGE_ID
         }
@@ -695,15 +708,19 @@ fn resolve_attr_value(
         attr.value_data as u32
     );
 
-    if let Some(ref val) = value {
-        if let Ok(s) = default_attr.format_as_attribute_value(val, table) {
-            return s;
-        }
+    if let Some(ref val) = value
+        && let Ok(s) = default_attr.format_as_attribute_value(val, table)
+    {
+        return s;
     }
     String::new()
 }
 
-fn get_attr_prefix<'a>(pool: &'a ResStringPool, namespaces: &NamespaceStack, attr_ns: i32) -> &'a str {
+fn get_attr_prefix<'a>(
+    pool: &'a ResStringPool,
+    namespaces: &NamespaceStack,
+    attr_ns: i32,
+) -> &'a str {
     if attr_ns < 0 {
         return "";
     }
@@ -711,7 +728,10 @@ fn get_attr_prefix<'a>(pool: &'a ResStringPool, namespaces: &NamespaceStack, att
     pool.get_string(p_idx).unwrap_or("")
 }
 
-fn next_chunk(parser: &mut ResChunkPullParser, reader: &mut ByteReader<'_>) -> std::io::Result<bool> {
+fn next_chunk(
+    parser: &mut ResChunkPullParser,
+    reader: &mut ByteReader<'_>,
+) -> std::io::Result<bool> {
     if parser.is_chunk() {
         let skipped = parser.skip_chunk(reader)?;
         if skipped > 0 {
@@ -732,7 +752,10 @@ fn next_chunk(parser: &mut ResChunkPullParser, reader: &mut ByteReader<'_>) -> s
     Ok(false)
 }
 
-fn skip_unread_header(parser: &ResChunkPullParser, reader: &mut ByteReader<'_>) -> std::io::Result<()> {
+fn skip_unread_header(
+    parser: &ResChunkPullParser,
+    reader: &mut ByteReader<'_>,
+) -> std::io::Result<()> {
     let bytes_read = reader.position().saturating_sub(parser.chunk_start());
     let header_size = parser.header_size();
     if header_size > bytes_read {

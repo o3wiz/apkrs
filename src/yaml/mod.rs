@@ -137,16 +137,14 @@ pub fn decode_string(s: &str) -> std::result::Result<String, String> {
                             && i + 10 < len
                             && chars[i + 5] == '\\'
                             && chars[i + 6] == 'u'
+                            && let Ok(low) = parse_hex_chars(&chars[i + 7..i + 11])
+                            && (0xDC00..=0xDFFF).contains(&low)
                         {
-                            if let Ok(low) = parse_hex_chars(&chars[i + 7..i + 11]) {
-                                if (0xDC00..=0xDFFF).contains(&low) {
-                                    let cp = 0x10000 + (((v - 0xD800) << 10) | (low - 0xDC00));
-                                    out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
-                                    i += 10;
-                                    i += 1;
-                                    continue;
-                                }
-                            }
+                            let cp = 0x10000 + (((v - 0xD800) << 10) | (low - 0xDC00));
+                            out.push(char::from_u32(cp).unwrap_or('\u{FFFD}'));
+                            i += 10;
+                            i += 1;
+                            continue;
                         }
                         out.push(char::from_u32(v).unwrap_or('\u{FFFD}'));
                         i += 4;
@@ -326,10 +324,10 @@ impl<'a> YamlPullParser<'a> {
                     return Err(self.syntax_err("Sequence item indentation is inconsistent."));
                 }
                 if (indent as isize) > block_indent {
-                    if let Some(ref cur) = self.current {
-                        if cur.key.is_none() || cur.value.is_some() {
-                            return Err(self.syntax_err("Unexpected nested block."));
-                        }
+                    if let Some(ref cur) = self.current
+                        && (cur.key.is_none() || cur.value.is_some())
+                    {
+                        return Err(self.syntax_err("Unexpected nested block."));
                     }
                     if is_item && (indent as isize - 2) < block_indent {
                         return Err(self.syntax_err("Sequence item is shallower than its parent."));
@@ -394,9 +392,9 @@ impl<'a> YamlPullParser<'a> {
                         if key_end.is_none() {
                             key_end = Some(i);
                         } else {
-                            return Err(self.syntax_err(
-                                "Mapping value looks like another mapping entry.",
-                            ));
+                            return Err(
+                                self.syntax_err("Mapping value looks like another mapping entry.")
+                            );
                         }
                     }
                 }
@@ -458,10 +456,10 @@ impl<'a> YamlPullParser<'a> {
             .current
             .as_ref()
             .ok_or_else(|| ApktoolError::msg("YAML parser has no current entry"))?;
-        if let Some(v) = cur.value.as_deref() {
-            if let Ok(n) = v.parse::<i32>() {
-                return Ok(n);
-            }
+        if let Some(v) = cur.value.as_deref()
+            && let Ok(n) = v.parse::<i32>()
+        {
+            return Ok(n);
         }
         Err(self.syntax_err(format!("Invalid integer value: {:?}", cur.value)))
     }
@@ -483,7 +481,9 @@ impl<'a> YamlPullParser<'a> {
         F: FnMut(&mut Self) -> Result<()>,
     {
         if self.ended || self.current.as_ref().is_some_and(|c| c.key.is_none()) {
-            return Err(ApktoolError::msg("Invalid YAML parser state for read_object"));
+            return Err(ApktoolError::msg(
+                "Invalid YAML parser state for read_object",
+            ));
         }
         let block_depth = self.depth + 1;
         while self.next_line()? {
@@ -505,7 +505,9 @@ impl<'a> YamlPullParser<'a> {
 
     pub fn read_string_seq(&mut self, out: &mut Vec<String>) -> Result<()> {
         if self.ended || self.current.as_ref().is_none_or(|c| c.key.is_none()) {
-            return Err(ApktoolError::msg("Invalid YAML parser state for read_string_seq"));
+            return Err(ApktoolError::msg(
+                "Invalid YAML parser state for read_string_seq",
+            ));
         }
         let block_depth = self.depth + 1;
         while self.next_line()? {
@@ -529,7 +531,9 @@ impl<'a> YamlPullParser<'a> {
 
     pub fn read_int_seq(&mut self, out: &mut Vec<i32>) -> Result<()> {
         if self.ended || self.current.as_ref().is_none_or(|c| c.key.is_none()) {
-            return Err(ApktoolError::msg("Invalid YAML parser state for read_int_seq"));
+            return Err(ApktoolError::msg(
+                "Invalid YAML parser state for read_int_seq",
+            ));
         }
         let block_depth = self.depth + 1;
         while self.next_line()? {
@@ -570,9 +574,9 @@ impl<W: Write> YamlSerializer<W> {
 
     pub fn write_string(&mut self, key: &str, value: Option<&str>) -> std::io::Result<()> {
         self.write_indent()?;
-        write!(
+        writeln!(
             self.writer,
-            "{}: {}\n",
+            "{}: {}",
             encode_string(key),
             value.map(encode_string).as_deref().unwrap_or("null")
         )

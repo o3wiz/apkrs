@@ -1,0 +1,16 @@
+apkrs
+Copyright 2026 Daniel Aviv
+
+This product includes software and assets derived from or bundled from the
+following Apache License 2.0 projects:
+
+- Apktool (https://github.com/iBotPeaches/Apktool)
+  Copyright Ryszard Wiśniewski, Connor Tumbleson, and contributors.
+  Licensed under the Apache License, Version 2.0.
+  Used as the behavioral specification and source of bundled test fixtures
+  under `tests/fixtures/`.
+
+- Android Asset Packaging Tool (aapt2) & Android Framework Resources
+  Copyright The Android Open Source Project.
+  Licensed under the Apache License, Version 2.0.
+  Prebuilt binaries and framework archive bundled under `prebuilt/`.

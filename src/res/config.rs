@@ -111,19 +111,10 @@ pub const COLOR_MODE_HDR_YES: u8 = 0x02 << SHIFT_COLOR_MODE_HDR;
 
 /// Exact port of `brut.androlib.res.table.ResConfig`.
 /// Note: Equality and hashing are defined on `qualifiers` (matching `ResConfig.java`!).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ResConfig {
     pub qualifiers: String,
     pub is_invalid: bool,
-}
-
-impl Default for ResConfig {
-    fn default() -> Self {
-        Self {
-            qualifiers: String::new(),
-            is_invalid: false,
-        }
-    }
 }
 
 impl PartialEq for ResConfig {

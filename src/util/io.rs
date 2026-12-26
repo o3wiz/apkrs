@@ -33,10 +33,10 @@ pub fn get_name_without_extension(path: &Path) -> &str {
 }
 
 pub fn create_parent_directories(path: &Path) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
     }
     Ok(())
 }
@@ -168,14 +168,13 @@ pub fn recursive_modified_time_ms(path: &Path) -> io::Result<u128> {
     let mut max_ms: u128 = 0;
     for entry in WalkDir::new(path).follow_links(false) {
         let entry = entry.map_err(io::Error::other)?;
-        if let Ok(meta) = entry.metadata() {
-            if let Ok(mtime) = meta.modified() {
-                if let Ok(dur) = mtime.duration_since(UNIX_EPOCH) {
-                    let ms = dur.as_millis();
-                    if ms > max_ms {
-                        max_ms = ms;
-                    }
-                }
+        if let Ok(meta) = entry.metadata()
+            && let Ok(mtime) = meta.modified()
+            && let Ok(dur) = mtime.duration_since(UNIX_EPOCH)
+        {
+            let ms = dur.as_millis();
+            if ms > max_ms {
+                max_ms = ms;
             }
         }
     }

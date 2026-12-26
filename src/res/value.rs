@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use rustc_hash::FxHashSet;
 
@@ -12,7 +12,7 @@ use crate::res::string_encoder::{
 };
 use crate::res::string_pool::ResText;
 use crate::res::table::{ResEntry, ResTable};
-use crate::res::xml_serializer::{ResXmlSerializer, ANDROID_RES_NS};
+use crate::res::xml_serializer::{ANDROID_RES_NS, ResXmlSerializer};
 
 // Res_value data types
 pub const TYPE_NULL: u8 = 0x00;
@@ -321,17 +321,24 @@ impl ResItem {
             } else {
                 ResPrimitive::NULL
             })),
-            TYPE_REFERENCE | TYPE_DYNAMIC_REFERENCE => {
-                Some(ResItem::Reference(ResReference::new(pkg_id, ResId::of(data as u32), false)))
-            }
-            TYPE_ATTRIBUTE | TYPE_DYNAMIC_ATTRIBUTE => {
-                Some(ResItem::Reference(ResReference::new(pkg_id, ResId::of(data as u32), true)))
-            }
+            TYPE_REFERENCE | TYPE_DYNAMIC_REFERENCE => Some(ResItem::Reference(ResReference::new(
+                pkg_id,
+                ResId::of(data as u32),
+                false,
+            ))),
+            TYPE_ATTRIBUTE | TYPE_DYNAMIC_ATTRIBUTE => Some(ResItem::Reference(ResReference::new(
+                pkg_id,
+                ResId::of(data as u32),
+                true,
+            ))),
             TYPE_FLOAT | TYPE_DIMENSION | TYPE_FRACTION => {
                 Some(ResItem::Primitive(ResPrimitive { value_type, data }))
             }
             t if (TYPE_FIRST_INT..=TYPE_LAST_INT).contains(&t) => {
-                Some(ResItem::Primitive(ResPrimitive { value_type: t, data }))
+                Some(ResItem::Primitive(ResPrimitive {
+                    value_type: t,
+                    data,
+                }))
             }
             t => {
                 log_w!("Invalid value type: 0x{:02x}", t);
@@ -654,11 +661,7 @@ impl ResAttribute {
                 sb.push_str(ATTR_TYPE_NAMES[i]);
             }
         }
-        if sb.is_empty() {
-            None
-        } else {
-            Some(sb)
-        }
+        if sb.is_empty() { None } else { Some(sb) }
     }
 
     pub fn serialize_to_values_xml(
@@ -778,7 +781,11 @@ pub enum ResBag {
 }
 
 impl ResBag {
-    pub fn parse(type_name: &str, parent: ResReference, raw_items: Vec<BagRawItem>) -> Option<Self> {
+    pub fn parse(
+        type_name: &str,
+        parent: ResReference,
+        raw_items: Vec<BagRawItem>,
+    ) -> Option<Self> {
         match type_name {
             "array" => {
                 let items = raw_items.into_iter().map(|r| r.value).collect();
@@ -871,8 +878,7 @@ impl ResBag {
             ResBag::Style { parent, items } => {
                 serial.start_tag(None, "style");
                 serial.attribute(None, "name", &entry.name);
-                if !parent.res_id.is_null()
-                    && table.resolve_spec_info(parent.fixed_id())?.is_some()
+                if !parent.res_id.is_null() && table.resolve_spec_info(parent.fixed_id())?.is_some()
                 {
                     let parent_str = parent.to_xml_text_value(table)?;
                     serial.attribute(None, "parent", &parent_str);
@@ -1013,10 +1019,8 @@ fn serialize_item_to_values_xml(
                 serial.attribute(None, "type", type_name);
             }
             serial.attribute(None, "name", &entry.name);
-            if as_item {
-                if let Some(fmt) = p.format() {
-                    serial.attribute(None, "format", fmt);
-                }
+            if as_item && let Some(fmt) = p.format() {
+                serial.attribute(None, "format", fmt);
             }
             if let Some(ref flag) = entry.flag {
                 serial.attribute(Some(ANDROID_RES_NS), "featureFlag", &flag.to_string());
@@ -1078,7 +1082,10 @@ fn is_string_formatted(s: &str) -> bool {
 }
 
 pub fn is_bag_type_name(name: &str) -> bool {
-    matches!(name, "array" | "attr" | "^attr-private" | "plurals" | "style")
+    matches!(
+        name,
+        "array" | "attr" | "^attr-private" | "plurals" | "style"
+    )
 }
 
 pub fn is_value_compatible_with_type(type_name: &str, item: &ResItem) -> bool {

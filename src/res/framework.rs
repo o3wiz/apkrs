@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::config::Config;
@@ -27,7 +28,10 @@ impl Framework {
             .unwrap_or_else(|| PathBuf::from("."));
 
         let base = if cfg!(windows) {
-            home.join("AppData").join("Local")
+            std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .unwrap_or_else(|| home.join("AppData").join("Local"))
         } else if cfg!(target_os = "macos") {
             home.join("Library")
         } else if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
@@ -65,9 +69,11 @@ impl Framework {
         let zip = ZipArchive::open(apk_file)?;
         let mut arsc_data = zip.read_entry_bytes("resources.arsc")?;
         let pkg_id = self.parse_and_publicize_resources(&mut arsc_data)?;
-        let out_file = self
-            .get_directory()?
-            .join(format!("{}{}", pkg_id, self.file_suffix(self.config.framework_tag.as_deref())));
+        let out_file = self.get_directory()?.join(format!(
+            "{}{}",
+            pkg_id,
+            self.file_suffix(self.config.framework_tag.as_deref())
+        ));
 
         let mut items = vec![ZipWriteItem {
             name: "resources.arsc".to_string(),
@@ -106,9 +112,7 @@ impl Framework {
             let mut inner = table.write();
             parser.parse(data, &mut inner)?;
             if inner.package_groups.is_empty() {
-                return Err(ApktoolError::msg(
-                    "No packages in resources.arsc in file.",
-                ));
+                return Err(ApktoolError::msg("No packages in resources.arsc in file."));
             }
             *inner.package_groups.keys().next().unwrap()
         };
@@ -119,12 +123,8 @@ impl Framework {
                 if pos + 4 > data.len() {
                     break;
                 }
-                let flags = u32::from_le_bytes([
-                    data[pos],
-                    data[pos + 1],
-                    data[pos + 2],
-                    data[pos + 3],
-                ]);
+                let flags =
+                    u32::from_le_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]);
                 let updated = flags | 0x4000_0000; // SPEC_PUBLIC
                 data[pos..pos + 4].copy_from_slice(&updated.to_le_bytes());
                 pos += 4;
@@ -147,7 +147,21 @@ impl Framework {
         }
 
         if id == 1 {
-            fs::write(&untagged, EMBEDDED_ANDROID_FRAMEWORK)?;
+            let mut tmp = tempfile::Builder::new()
+                .prefix(".1-")
+                .suffix(".tmp")
+                .tempfile_in(&dir)?;
+            tmp.write_all(EMBEDDED_ANDROID_FRAMEWORK)?;
+            tmp.flush()?;
+            let temp_path = tmp.into_temp_path();
+            if let Err(err) = temp_path.persist_noclobber(&untagged) {
+                let expected_len = EMBEDDED_ANDROID_FRAMEWORK.len() as u64;
+                let existing_ok = untagged.is_file()
+                    && fs::metadata(&untagged).map(|m| m.len()).unwrap_or(0) == expected_len;
+                if !existing_ok {
+                    err.path.persist(&untagged).map_err(|e| e.error)?;
+                }
+            }
             return Ok(untagged);
         }
 
@@ -182,12 +196,11 @@ impl Framework {
         for entry in fs::read_dir(self.get_directory()?)? {
             let entry = entry?;
             let path = entry.path();
-            if path.is_file() {
-                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                    if is_valid_framework_file_name(name, &suffix, ignore_tag) {
-                        files.push(path);
-                    }
-                }
+            if path.is_file()
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && is_valid_framework_file_name(name, &suffix, ignore_tag)
+            {
+                files.push(path);
             }
         }
         files.sort();
@@ -204,4 +217,34 @@ fn is_valid_framework_file_name(file_name: &str, suffix: &str, ignore_tag: bool)
     }
     let prefix = &file_name[..file_name.len() - suffix.len()];
     !prefix.is_empty() && prefix.bytes().all(|b| b.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[test]
+    fn concurrent_embedded_framework_extraction_is_safe() {
+        let tmp = TempDir::new().unwrap();
+        let fw_dir = tmp.path().join("fw").to_string_lossy().into_owned();
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let cfg = Config {
+                    framework_directory: Some(fw_dir.clone()),
+                    ..Default::default()
+                };
+                std::thread::spawn(move || Framework::new(cfg).get_file(1, None))
+            })
+            .collect();
+
+        for handle in handles {
+            let path = handle.join().unwrap().unwrap();
+            assert!(path.is_file());
+            assert_eq!(
+                fs::metadata(&path).unwrap().len(),
+                EMBEDDED_ANDROID_FRAMEWORK.len() as u64
+            );
+        }
+    }
 }

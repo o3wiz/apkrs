@@ -229,7 +229,9 @@ pub fn split_param_types(params_str: &str) -> Result<Vec<String>, String> {
             }
             b'L' => {
                 let Some(semi_rel) = bytes[i..].iter().position(|&b| b == b';') else {
-                    return Err(format!("Unterminated class type descriptor in: {params_str}"));
+                    return Err(format!(
+                        "Unterminated class type descriptor in: {params_str}"
+                    ));
                 };
                 i += semi_rel + 1;
             }
