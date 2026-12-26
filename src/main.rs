@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::process;
 
+use clap::error::ErrorKind;
+use clap::{Args, CommandFactory, Parser, Subcommand};
+
 use apkrs::config::{Config, DecodeAssets, DecodeResolve, DecodeResources, DecodeSources};
 use apkrs::error::ApktoolError;
 use apkrs::log::{LogLevel, set_level};
@@ -8,49 +11,328 @@ use apkrs::res::aapt::AaptManager;
 use apkrs::util::io::{get_file_extension, get_name_without_extension};
 use apkrs::{ApkBuilder, ApkDecoder, BAKSMALI_VERSION, Framework, SMALI_VERSION, VERSION};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum CmdKind {
-    All,
-    Decode,
-    Build,
-    InstallFramework,
-    CleanFrameworks,
-    ListFrameworks,
-    PublicizeResources,
+fn banner() -> String {
+    format!(
+        "Apktool {VERSION} (apkrs - Rust) - a tool for reengineering Android apk files\n\
+         with smali {SMALI_VERSION} and baksmali {BAKSMALI_VERSION}"
+    )
+}
+
+#[derive(Parser)]
+#[command(
+    name = "apkrs",
+    before_help = banner(),
+    disable_version_flag = true,
+    disable_help_subcommand = true
+)]
+struct Cli {
+    /// Print version and exit.
+    #[arg(short = 'V', long = "version")]
+    version: bool,
+
+    #[command(subcommand)]
+    command: Option<Commands>,
+}
+
+#[derive(Args, Default)]
+struct VerbosityArgs {
+    /// Suppress normal output.
+    #[arg(short = 'q', long = "quiet")]
+    quiet: bool,
+
+    /// Increase output verbosity.
+    #[arg(short = 'v', long = "verbose")]
+    verbose: bool,
+}
+
+#[derive(Args)]
+struct FrameListCleanArgs {
+    #[command(flatten)]
+    verbosity: VerbosityArgs,
+
+    /// Include all framework files regardless of tag.
+    #[arg(short = 'a', long = "all")]
+    all: bool,
+
+    /// Set the path for framework files to <dir>.
+    #[arg(short = 'p', long = "frame-path", value_name = "dir")]
+    frame_path: Option<String>,
+
+    /// Suffix framework files with <tag>.
+    #[arg(short = 't', long = "frame-tag", value_name = "tag")]
+    frame_tag: Option<String>,
+}
+
+#[derive(Args)]
+struct DecodeArgs {
+    #[command(flatten)]
+    verbosity: VerbosityArgs,
+
+    /// Decode all sources in the apk (includes unknown dex files).
+    #[arg(short = 'a', long = "all-src")]
+    all_src: bool,
+
+    /// Force delete destination directory.
+    #[arg(short = 'f', long = "force")]
+    force: bool,
+
+    /// Set the number of jobs to execute in parallel to <num>.
+    #[arg(short = 'j', long = "jobs", value_name = "num")]
+    jobs: Option<usize>,
+
+    /// Use shared library <package> located in <file>.
+    #[arg(short = 'l', long = "lib", value_name = "package:file")]
+    lib: Vec<String>,
+
+    /// Output decoded files to <dir>. (default: apk.out)
+    #[arg(short = 'o', long = "output", value_name = "dir")]
+    output: Option<PathBuf>,
+
+    /// Use framework files located in <dir>.
+    #[arg(short = 'p', long = "frame-path", value_name = "dir")]
+    frame_path: Option<String>,
+
+    /// Do not decode resources.
+    #[arg(short = 'r', long = "no-res")]
+    no_res: bool,
+
+    /// Do not decode sources.
+    #[arg(short = 's', long = "no-src")]
+    no_src: bool,
+
+    /// Use framework files tagged with <tag>.
+    #[arg(short = 't', long = "frame-tag", value_name = "tag")]
+    frame_tag: Option<String>,
+
+    /// Ignore raw attribute values in XML resource files.
+    #[arg(long = "ignore-raw-values")]
+    ignore_raw_values: bool,
+
+    /// Decode resources even when invalid configs are detected.
+    #[arg(long = "keep-broken-res")]
+    keep_broken_res: bool,
+
+    /// Keep files closest to original as possible (prevents rebuild).
+    #[arg(long = "match-original")]
+    match_original: bool,
+
+    /// Do not decode assets.
+    #[arg(long = "no-assets")]
+    no_assets: bool,
+
+    /// Do not include debug info in sources (.local, .param, .line, etc.).
+    #[arg(long = "no-debug-info")]
+    no_debug_info: bool,
+
+    /// Only decode AndroidManifest.xml without resources.
+    #[arg(long = "only-manifest")]
+    only_manifest: bool,
+
+    /// Set resolve mode: 'default', 'greedy' or 'lazy'.
+    #[arg(long = "res-resolve-mode", value_name = "mode")]
+    res_resolve_mode: Option<String>,
+
+    /// Input apk file.
+    #[arg(value_name = "apk-file")]
+    apk_file: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct BuildArgs {
+    #[command(flatten)]
+    verbosity: VerbosityArgs,
+
+    /// Skip changes detection and build all files.
+    #[arg(short = 'f', long = "force")]
+    force: bool,
+
+    /// Set the number of jobs to execute in parallel to <num>.
+    #[arg(short = 'j', long = "jobs", value_name = "num")]
+    jobs: Option<usize>,
+
+    /// Use shared library <package> located in <file>.
+    #[arg(short = 'l', long = "lib", value_name = "package:file")]
+    lib: Vec<String>,
+
+    /// Output the built apk to <file>. (default: dist/name.apk)
+    #[arg(short = 'o', long = "output", value_name = "file")]
+    output: Option<PathBuf>,
+
+    /// Use framework files located in <dir>.
+    #[arg(short = 'p', long = "frame-path", value_name = "dir")]
+    frame_path: Option<String>,
+
+    /// Use aapt2 binary located in <file>.
+    #[arg(long = "aapt", value_name = "file")]
+    aapt: Option<String>,
+
+    /// Copy original AndroidManifest.xml and META-INF.
+    #[arg(long = "copy-original")]
+    copy_original: bool,
+
+    /// Set android:debuggable to "true" in AndroidManifest.xml.
+    #[arg(long = "debuggable")]
+    debuggable: bool,
+
+    /// Add a generic network security configuration file.
+    #[arg(long = "net-sec-conf")]
+    net_sec_conf: bool,
+
+    /// Disable repacking of the built files into a new apk.
+    #[arg(long = "no-apk")]
+    no_apk: bool,
+
+    /// Disable crunching of resource files during the build step.
+    #[arg(long = "no-crunch")]
+    no_crunch: bool,
+
+    /// Input decoded project directory.
+    #[arg(value_name = "apk-dir", default_value = ".")]
+    apk_dir: PathBuf,
+}
+
+#[derive(Args)]
+struct InstallFrameworkArgs {
+    #[command(flatten)]
+    verbosity: VerbosityArgs,
+
+    /// Set the path for framework files to <dir>.
+    #[arg(short = 'p', long = "frame-path", value_name = "dir")]
+    frame_path: Option<String>,
+
+    /// Suffix framework files with <tag>.
+    #[arg(short = 't', long = "frame-tag", value_name = "tag")]
+    frame_tag: Option<String>,
+
+    /// Input framework apk file.
+    #[arg(value_name = "apk-file")]
+    apk_file: Option<PathBuf>,
+}
+
+#[derive(Args)]
+struct PublicizeResourcesArgs {
+    #[command(flatten)]
+    verbosity: VerbosityArgs,
+
+    /// Input resources.arsc file.
+    #[arg(value_name = "arsc-file")]
+    arsc_file: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Decode an APK or JAR into Smali sources, XML resources, and apktool.yml.
+    #[command(name = "d", visible_alias = "decode", before_help = banner())]
+    Decode(DecodeArgs),
+
+    /// Rebuild a decoded project directory back into an APK.
+    #[command(name = "b", visible_alias = "build", before_help = banner())]
+    Build(BuildArgs),
+
+    /// Install an Android framework APK into the framework cache.
+    #[command(
+        name = "if",
+        visible_alias = "install-framework",
+        before_help = banner()
+    )]
+    InstallFramework(InstallFrameworkArgs),
+
+    /// Remove installed framework APKs.
+    #[command(
+        name = "cf",
+        visible_alias = "clean-frameworks",
+        before_help = banner()
+    )]
+    CleanFrameworks(FrameListCleanArgs),
+
+    /// List installed framework APKs.
+    #[command(
+        name = "lf",
+        visible_alias = "list-frameworks",
+        before_help = banner()
+    )]
+    ListFrameworks(FrameListCleanArgs),
+
+    /// Mark all resource entries in a resources.arsc file as public.
+    #[command(
+        name = "pr",
+        visible_alias = "publicize-resources",
+        before_help = banner()
+    )]
+    PublicizeResources(PublicizeResourcesArgs),
+
+    /// Print help information.
+    #[command(name = "h", visible_alias = "help")]
+    Help,
+
+    /// Print version information.
+    #[command(name = "v", visible_alias = "version")]
+    Version,
 }
 
 fn main() {
     #[cfg(not(target_pointer_width = "64"))]
     eprintln!("Warning: Apktool no longer supports 32-bit platforms.");
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() {
-        print_usage(CmdKind::All, false);
+    let mut raw_args: Vec<String> = std::env::args().collect();
+    if raw_args.len() == 1 {
+        let _ = Cli::command().print_help();
+        println!();
+        return;
+    }
+    if raw_args.len() == 2 {
+        match raw_args[1].as_str() {
+            "-version" => raw_args[1] = "--version".to_string(),
+            "-help" => raw_args[1] = "--help".to_string(),
+            _ => {}
+        }
+    }
+
+    let cli = match Cli::try_parse_from(&raw_args) {
+        Ok(cli) => cli,
+        Err(err) => match err.kind() {
+            ErrorKind::DisplayHelp => {
+                let _ = err.print();
+                return;
+            }
+            ErrorKind::InvalidSubcommand => {
+                eprintln!("Unrecognized command: {err}");
+                process::exit(1);
+            }
+            ErrorKind::UnknownArgument => {
+                eprintln!("Unrecognized option: {err}");
+                process::exit(1);
+            }
+            ErrorKind::ValueValidation => {
+                eprintln!("Invalid value: {err}");
+                process::exit(1);
+            }
+            _ => err.exit(),
+        },
+    };
+
+    if cli.version {
+        println!("{VERSION}");
         return;
     }
 
-    let cmd = args[0].as_str();
-    let cmd_args = &args[1..];
-
-    let result = match cmd {
-        "d" | "decode" => cmd_decode(cmd_args),
-        "b" | "build" => cmd_build(cmd_args),
-        "if" | "install-framework" => cmd_install_framework(cmd_args),
-        "cf" | "clean-frameworks" => cmd_clean_frameworks(cmd_args),
-        "lf" | "list-frameworks" => cmd_list_frameworks(cmd_args),
-        "pr" | "publicize-resources" => cmd_publicize_resources(cmd_args),
-        "h" | "help" | "-help" | "--help" | "-h" => {
-            print_usage(CmdKind::All, true);
+    let result = match cli.command {
+        Some(Commands::Decode(args)) => cmd_decode(args),
+        Some(Commands::Build(args)) => cmd_build(args),
+        Some(Commands::InstallFramework(args)) => cmd_install_framework(args),
+        Some(Commands::CleanFrameworks(args)) => {
+            Framework::new(frame_list_clean_config(args)).clean_directory()
+        }
+        Some(Commands::ListFrameworks(args)) => cmd_list_frameworks(args),
+        Some(Commands::PublicizeResources(args)) => cmd_publicize_resources(args),
+        Some(Commands::Help) | None => {
+            let _ = Cli::command().print_long_help();
+            println!();
             Ok(())
         }
-        "v" | "version" | "-version" | "--version" | "-V" => {
+        Some(Commands::Version) => {
             println!("{VERSION}");
             Ok(())
-        }
-        other => {
-            eprintln!("Unrecognized command: {other}");
-            print_usage(CmdKind::All, false);
-            process::exit(1);
         }
     };
 
@@ -60,152 +342,58 @@ fn main() {
     }
 }
 
-fn cmd_decode(args: &[String]) -> apkrs::Result<()> {
+fn cmd_decode(args: DecodeArgs) -> apkrs::Result<()> {
     let mut config = Config::new(VERSION);
-    let mut positional: Vec<String> = Vec::new();
-    let mut out_dir_opt: Option<PathBuf> = None;
+    setup_verbosity(&mut config, &args.verbosity);
 
-    let mut verbose = false;
-    let mut quiet = false;
-    let mut all_src = false;
-    let mut no_src = false;
-    let mut no_debug_info = false;
-    let mut no_res = false;
-    let mut only_manifest = false;
-    let mut res_resolve_mode: Option<String> = None;
-    let mut keep_broken_res = false;
-    let mut ignore_raw_values = false;
+    let apk_file = args.apk_file.unwrap_or_else(|| {
+        eprintln!("Input apk file was not specified.");
+        process::exit(1);
+    });
 
-    let mut i = 0;
-    while i < args.len() {
-        let arg = args[i].as_str();
-        match arg {
-            "-h" | "--help" => {
-                print_usage(CmdKind::Decode, true);
-                return Ok(());
-            }
-            "-v" | "--verbose" => verbose = true,
-            "-q" | "--quiet" => quiet = true,
-            "-f" | "--force" => config.forced = true,
-            "-a" | "--all-src" => all_src = true,
-            "-s" | "--no-src" => no_src = true,
-            "--no-debug-info" => no_debug_info = true,
-            "-r" | "--no-res" => no_res = true,
-            "--only-manifest" => only_manifest = true,
-            "--keep-broken-res" => keep_broken_res = true,
-            "--ignore-raw-values" => ignore_raw_values = true,
-            "--match-original" => config.analysis_mode = true,
-            "--no-assets" => config.decode_assets = DecodeAssets::None,
-            "-j" | "--jobs" => {
-                let v = next_opt_val(args, &mut i, arg, CmdKind::Decode);
-                let n: usize = v.parse().unwrap_or_else(|_| {
-                    eprintln!("Invalid value for {arg}: {v}");
-                    process::exit(1);
-                });
-                config.jobs = n;
-            }
-            "-p" | "--frame-path" => {
-                let v = next_opt_val(args, &mut i, arg, CmdKind::Decode);
-                config.framework_directory = Some(v);
-            }
-            "-t" | "--frame-tag" => {
-                let v = next_opt_val(args, &mut i, arg, CmdKind::Decode);
-                config.framework_tag = Some(v);
-            }
-            "-l" | "--lib" => {
-                let v = next_opt_val(args, &mut i, arg, CmdKind::Decode);
-                if let Some((pkg, files)) = v.split_once(':') {
-                    let list: Vec<String> = files.split(',').map(|s| s.to_string()).collect();
-                    config.library_files.insert(pkg.to_string(), list);
-                }
-            }
-            "--res-resolve-mode" => {
-                res_resolve_mode = Some(next_opt_val(args, &mut i, arg, CmdKind::Decode));
-            }
-            "-o" | "--output" => {
-                out_dir_opt = Some(PathBuf::from(next_opt_val(
-                    args,
-                    &mut i,
-                    arg,
-                    CmdKind::Decode,
-                )));
-            }
-            "--" => {
-                positional.extend_from_slice(&args[i + 1..]);
-                break;
-            }
-            s if s.starts_with('-') && s.len() > 1 => {
-                // Support combined short flags like `-rf`, `-sf`, `-fo`? Handle gracefully
-                if !s.starts_with("--")
-                    && s.len() > 2
-                    && expand_decode_short_flags(
-                        &s[1..],
-                        &mut verbose,
-                        &mut quiet,
-                        &mut config.forced,
-                        &mut all_src,
-                        &mut no_src,
-                        &mut no_res,
-                    )
-                {
-                    // expanded
-                } else {
-                    eprintln!("Unrecognized option: {s}");
-                    print_usage(CmdKind::Decode, true);
-                    process::exit(1);
-                }
-            }
-            _ => positional.push(arg.to_string()),
-        }
-        i += 1;
+    config.forced = args.force;
+    config.analysis_mode = args.match_original;
+    if args.no_assets {
+        config.decode_assets = DecodeAssets::None;
     }
+    if let Some(jobs) = args.jobs {
+        config.jobs = jobs;
+    }
+    config.framework_directory = args.frame_path;
+    config.framework_tag = args.frame_tag;
+    apply_library_files(&mut config, args.lib);
 
-    setup_verbosity(&mut config, verbose, quiet);
-
-    let apk_file = match positional.len() {
-        0 => {
-            eprintln!("Input apk file was not specified.");
-            process::exit(1);
-        }
-        1 => PathBuf::from(&positional[0]),
-        _ => {
-            eprintln!("Invalid arguments.");
-            print_usage(CmdKind::Decode, true);
-            process::exit(1);
-        }
-    };
-
-    if all_src {
+    if args.all_src {
         config.decode_sources = DecodeSources::Full;
     }
-    if no_src {
-        if all_src {
+    if args.no_src {
+        if args.all_src {
             print_conflict("-s/--no-src", "-a/--all-src");
         } else {
             config.decode_sources = DecodeSources::None;
         }
     }
-    if no_debug_info {
-        if no_src {
+    if args.no_debug_info {
+        if args.no_src {
             print_conflict("--no-debug-info", "-s/--no-src");
         } else {
             config.baksmali_debug_mode = false;
         }
     }
-    if no_res {
+    if args.no_res {
         config.decode_resources = DecodeResources::None;
     }
-    if only_manifest {
-        if no_res {
+    if args.only_manifest {
+        if args.no_res {
             print_conflict("--only-manifest", "-r/--no-res");
         } else {
             config.decode_resources = DecodeResources::OnlyManifest;
         }
     }
-    if let Some(mode) = res_resolve_mode {
-        if no_res {
+    if let Some(mode) = args.res_resolve_mode {
+        if args.no_res {
             print_conflict("--res-resolve-mode", "-r/--no-res");
-        } else if only_manifest {
+        } else if args.only_manifest {
             print_conflict("--res-resolve-mode", "--only-manifest");
         } else {
             match mode.as_str() {
@@ -220,253 +408,107 @@ fn cmd_decode(args: &[String]) -> apkrs::Result<()> {
             }
         }
     }
-    if keep_broken_res {
-        if no_res {
+    if args.keep_broken_res {
+        if args.no_res {
             print_conflict("--keep-broken-res", "-r/--no-res");
-        } else if only_manifest {
+        } else if args.only_manifest {
             print_conflict("--keep-broken-res", "--only-manifest");
         } else {
             config.keep_broken_resources = true;
         }
     }
-    if ignore_raw_values {
-        if no_res {
+    if args.ignore_raw_values {
+        if args.no_res {
             print_conflict("--ignore-raw-values", "-r/--no-res");
         } else {
             config.ignore_raw_values = true;
         }
     }
 
-    let out_dir = match out_dir_opt {
-        Some(p) => p,
-        None => {
-            let out_name = if get_file_extension(&apk_file) == "apk" {
-                get_name_without_extension(&apk_file).trim().to_string()
-            } else {
-                format!(
-                    "{}.out",
-                    apk_file
-                        .file_name()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                )
-            };
-            apk_file
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .map(|p| p.join(&out_name))
-                .unwrap_or_else(|| PathBuf::from(out_name))
-        }
-    };
+    let out_dir = args.output.unwrap_or_else(|| {
+        let out_name = if get_file_extension(&apk_file) == "apk" {
+            get_name_without_extension(&apk_file).trim().to_string()
+        } else {
+            format!(
+                "{}.out",
+                apk_file
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            )
+        };
+        apk_file
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.join(&out_name))
+            .unwrap_or_else(|| PathBuf::from(out_name))
+    });
 
     ApkDecoder::new(&apk_file, config)?.decode(&out_dir)
 }
 
-fn expand_decode_short_flags(
-    chars: &str,
-    verbose: &mut bool,
-    quiet: &mut bool,
-    forced: &mut bool,
-    all_src: &mut bool,
-    no_src: &mut bool,
-    no_res: &mut bool,
-) -> bool {
-    if !chars
-        .chars()
-        .all(|c| matches!(c, 'v' | 'q' | 'f' | 'a' | 's' | 'r'))
-    {
-        return false;
-    }
-    for c in chars.chars() {
-        match c {
-            'v' => *verbose = true,
-            'q' => *quiet = true,
-            'f' => *forced = true,
-            'a' => *all_src = true,
-            's' => *no_src = true,
-            'r' => *no_res = true,
-            _ => unreachable!(),
-        }
-    }
-    true
-}
-
-fn cmd_build(args: &[String]) -> apkrs::Result<()> {
+fn cmd_build(args: BuildArgs) -> apkrs::Result<()> {
     let mut config = Config::new(VERSION);
-    let mut positional: Vec<String> = Vec::new();
-    let mut out_file_opt: Option<PathBuf> = None;
+    setup_verbosity(&mut config, &args.verbosity);
 
-    let mut verbose = false;
-    let mut quiet = false;
-    let mut no_apk = false;
-    let mut copy_original = false;
-    let mut debuggable = false;
-    let mut net_sec_conf = false;
-    let mut aapt_opt: Option<String> = None;
-
-    let mut i = 0;
-    while i < args.len() {
-        let arg = args[i].as_str();
-        match arg {
-            "-h" | "--help" => {
-                print_usage(CmdKind::Build, true);
-                return Ok(());
-            }
-            "-v" | "--verbose" => verbose = true,
-            "-q" | "--quiet" => quiet = true,
-            "-f" | "--force" => config.forced = true,
-            "--no-apk" => no_apk = true,
-            "--no-crunch" => config.no_crunch = true,
-            "--copy-original" => copy_original = true,
-            "--debuggable" => debuggable = true,
-            "--net-sec-conf" => net_sec_conf = true,
-            "-j" | "--jobs" => {
-                let v = next_opt_val(args, &mut i, arg, CmdKind::Build);
-                config.jobs = v.parse().unwrap_or_else(|_| {
-                    eprintln!("Invalid value for {arg}: {v}");
-                    process::exit(1);
-                });
-            }
-            "-p" | "--frame-path" => {
-                config.framework_directory = Some(next_opt_val(args, &mut i, arg, CmdKind::Build));
-            }
-            "-l" | "--lib" => {
-                let v = next_opt_val(args, &mut i, arg, CmdKind::Build);
-                if let Some((pkg, files)) = v.split_once(':') {
-                    let list: Vec<String> = files.split(',').map(|s| s.to_string()).collect();
-                    config.library_files.insert(pkg.to_string(), list);
-                }
-            }
-            "--aapt" => {
-                aapt_opt = Some(next_opt_val(args, &mut i, arg, CmdKind::Build));
-            }
-            "-o" | "--output" => {
-                out_file_opt = Some(PathBuf::from(next_opt_val(
-                    args,
-                    &mut i,
-                    arg,
-                    CmdKind::Build,
-                )));
-            }
-            "--" => {
-                positional.extend_from_slice(&args[i + 1..]);
-                break;
-            }
-            s if s.starts_with('-') && s.len() > 1 => {
-                eprintln!("Unrecognized option: {s}");
-                print_usage(CmdKind::Build, true);
-                process::exit(1);
-            }
-            _ => positional.push(arg.to_string()),
-        }
-        i += 1;
+    config.forced = args.force;
+    config.no_apk = args.no_apk;
+    config.no_crunch = args.no_crunch;
+    config.copy_original = args.copy_original;
+    if let Some(jobs) = args.jobs {
+        config.jobs = jobs;
     }
+    config.framework_directory = args.frame_path;
+    apply_library_files(&mut config, args.lib);
 
-    setup_verbosity(&mut config, verbose, quiet);
-
-    let apk_dir = match positional.len() {
-        0 => PathBuf::from("."),
-        1 => PathBuf::from(&positional[0]),
-        _ => {
-            eprintln!("Invalid arguments.");
-            print_usage(CmdKind::Build, true);
-            process::exit(1);
-        }
-    };
-
-    config.no_apk = no_apk;
-    config.copy_original = copy_original;
-    if debuggable {
-        if copy_original {
+    if args.debuggable {
+        if args.copy_original {
             print_conflict("--debuggable", "--copy-original");
         } else {
             config.debuggable = true;
         }
     }
-    if net_sec_conf {
-        if copy_original {
+    if args.net_sec_conf {
+        if args.copy_original {
             print_conflict("--net-sec-conf", "--copy-original");
         } else {
             config.net_sec_conf = true;
         }
     }
-    if let Some(aapt_bin) = aapt_opt {
+    if let Some(aapt_bin) = args.aapt {
         if AaptManager::get_binary_version(Path::new(&aapt_bin))? == 1 {
             return Err(ApktoolError::msg("Legacy aapt is no longer supported."));
         }
         config.aapt_binary = Some(aapt_bin);
     }
 
-    let out_file = if out_file_opt.is_some() && no_apk {
+    let out_file = if args.output.is_some() && args.no_apk {
         print_conflict("-o/--output", "--no-apk");
         None
     } else {
-        out_file_opt
+        args.output
     };
 
-    ApkBuilder::new(&apk_dir, config)?.build(out_file.as_deref())
+    ApkBuilder::new(&args.apk_dir, config)?.build(out_file.as_deref())
 }
 
-fn cmd_install_framework(args: &[String]) -> apkrs::Result<()> {
+fn cmd_install_framework(args: InstallFrameworkArgs) -> apkrs::Result<()> {
     let mut config = Config::new(VERSION);
-    let mut positional: Vec<String> = Vec::new();
-    let mut verbose = false;
-    let mut quiet = false;
+    setup_verbosity(&mut config, &args.verbosity);
+    config.framework_directory = args.frame_path;
+    config.framework_tag = args.frame_tag;
 
-    let mut i = 0;
-    while i < args.len() {
-        let arg = args[i].as_str();
-        match arg {
-            "-h" | "--help" => {
-                print_usage(CmdKind::InstallFramework, true);
-                return Ok(());
-            }
-            "-v" | "--verbose" => verbose = true,
-            "-q" | "--quiet" => quiet = true,
-            "-p" | "--frame-path" => {
-                config.framework_directory =
-                    Some(next_opt_val(args, &mut i, arg, CmdKind::InstallFramework));
-            }
-            "-t" | "--frame-tag" => {
-                config.framework_tag =
-                    Some(next_opt_val(args, &mut i, arg, CmdKind::InstallFramework));
-            }
-            s if s.starts_with('-') && s.len() > 1 => {
-                eprintln!("Unrecognized option: {s}");
-                print_usage(CmdKind::InstallFramework, true);
-                process::exit(1);
-            }
-            _ => positional.push(arg.to_string()),
-        }
-        i += 1;
-    }
-
-    setup_verbosity(&mut config, verbose, quiet);
-
-    let apk_file = match positional.len() {
-        0 => {
-            eprintln!("Input apk file was not specified.");
-            process::exit(1);
-        }
-        1 => PathBuf::from(&positional[0]),
-        _ => {
-            eprintln!("Invalid arguments.");
-            print_usage(CmdKind::InstallFramework, true);
-            process::exit(1);
-        }
-    };
+    let apk_file = args.apk_file.unwrap_or_else(|| {
+        eprintln!("Input apk file was not specified.");
+        process::exit(1);
+    });
 
     Framework::new(config).install(&apk_file)?;
     Ok(())
 }
 
-fn cmd_clean_frameworks(args: &[String]) -> apkrs::Result<()> {
-    let config = parse_frame_list_clean_args(args, CmdKind::CleanFrameworks);
-    Framework::new(config).clean_directory()
-}
-
-fn cmd_list_frameworks(args: &[String]) -> apkrs::Result<()> {
-    let config = parse_frame_list_clean_args(args, CmdKind::ListFrameworks);
+fn cmd_list_frameworks(args: FrameListCleanArgs) -> apkrs::Result<()> {
+    let config = frame_list_clean_config(args);
     for file in Framework::new(config).list_directory()? {
         if let Some(name) = file.file_name() {
             println!("{}", name.to_string_lossy());
@@ -475,50 +517,13 @@ fn cmd_list_frameworks(args: &[String]) -> apkrs::Result<()> {
     Ok(())
 }
 
-fn parse_frame_list_clean_args(args: &[String], kind: CmdKind) -> Config {
+fn frame_list_clean_config(args: FrameListCleanArgs) -> Config {
     let mut config = Config::new(VERSION);
-    let mut verbose = false;
-    let mut quiet = false;
-    let mut force_all = false;
-    let mut has_tag = false;
-    let mut positional: Vec<String> = Vec::new();
-
-    let mut i = 0;
-    while i < args.len() {
-        let arg = args[i].as_str();
-        match arg {
-            "-h" | "--help" => {
-                print_usage(kind, true);
-                process::exit(0);
-            }
-            "-v" | "--verbose" => verbose = true,
-            "-q" | "--quiet" => quiet = true,
-            "-a" | "--all" => force_all = true,
-            "-p" | "--frame-path" => {
-                config.framework_directory = Some(next_opt_val(args, &mut i, arg, kind));
-            }
-            "-t" | "--frame-tag" => {
-                config.framework_tag = Some(next_opt_val(args, &mut i, arg, kind));
-                has_tag = true;
-            }
-            s if s.starts_with('-') && s.len() > 1 => {
-                eprintln!("Unrecognized option: {s}");
-                print_usage(kind, true);
-                process::exit(1);
-            }
-            _ => positional.push(arg.to_string()),
-        }
-        i += 1;
-    }
-
-    setup_verbosity(&mut config, verbose, quiet);
-
-    if !positional.is_empty() {
-        eprintln!("Invalid arguments.");
-        print_usage(kind, true);
-        process::exit(1);
-    }
-    if force_all {
+    setup_verbosity(&mut config, &args.verbosity);
+    let has_tag = args.frame_tag.is_some();
+    config.framework_directory = args.frame_path;
+    config.framework_tag = args.frame_tag;
+    if args.all {
         if has_tag {
             print_conflict("-a/--all", "-t/--frame-tag");
         } else {
@@ -528,63 +533,34 @@ fn parse_frame_list_clean_args(args: &[String], kind: CmdKind) -> Config {
     config
 }
 
-fn cmd_publicize_resources(args: &[String]) -> apkrs::Result<()> {
+fn cmd_publicize_resources(args: PublicizeResourcesArgs) -> apkrs::Result<()> {
     let mut config = Config::new(VERSION);
-    let mut verbose = false;
-    let mut quiet = false;
-    let mut positional: Vec<String> = Vec::new();
+    setup_verbosity(&mut config, &args.verbosity);
 
-    for arg in args {
-        match arg.as_str() {
-            "-h" | "--help" => {
-                print_usage(CmdKind::PublicizeResources, true);
-                return Ok(());
-            }
-            "-v" | "--verbose" => verbose = true,
-            "-q" | "--quiet" => quiet = true,
-            s if s.starts_with('-') && s.len() > 1 => {
-                eprintln!("Unrecognized option: {s}");
-                print_usage(CmdKind::PublicizeResources, true);
-                process::exit(1);
-            }
-            _ => positional.push(arg.clone()),
-        }
-    }
-    setup_verbosity(&mut config, verbose, quiet);
-
-    let arsc_file = match positional.len() {
-        0 => {
-            eprintln!("Input arsc file was not specified.");
-            process::exit(1);
-        }
-        1 => PathBuf::from(&positional[0]),
-        _ => {
-            eprintln!("Invalid arguments.");
-            print_usage(CmdKind::PublicizeResources, true);
-            process::exit(1);
-        }
-    };
+    let arsc_file = args.arsc_file.unwrap_or_else(|| {
+        eprintln!("Input arsc file was not specified.");
+        process::exit(1);
+    });
     Framework::new(config).publicize_resources(&arsc_file)
 }
 
-fn next_opt_val(args: &[String], i: &mut usize, opt: &str, kind: CmdKind) -> String {
-    *i += 1;
-    if *i >= args.len() {
-        eprintln!("Missing argument for option: {opt}");
-        print_usage(kind, true);
-        process::exit(1);
+fn apply_library_files(config: &mut Config, libs: Vec<String>) {
+    for entry in libs {
+        if let Some((pkg, files)) = entry.split_once(':') {
+            let list: Vec<String> = files.split(',').map(|s| s.to_string()).collect();
+            config.library_files.insert(pkg.to_string(), list);
+        }
     }
-    args[*i].clone()
 }
 
-fn setup_verbosity(config: &mut Config, verbose: bool, quiet: bool) {
+fn setup_verbosity(config: &mut Config, verbosity: &VerbosityArgs) {
     let mut level = LogLevel::Info;
-    if verbose {
+    if verbosity.verbose {
         config.verbose = true;
         level = LogLevel::Debug;
     }
-    if quiet {
-        if verbose {
+    if verbosity.quiet {
+        if verbosity.verbose {
             print_conflict("-q/--quiet", "-v/--verbose");
         } else {
             level = LogLevel::Off;
@@ -595,123 +571,4 @@ fn setup_verbosity(config: &mut Config, verbose: bool, quiet: bool) {
 
 fn print_conflict(opt: &str, conflict: &str) {
     eprintln!("Ignoring {opt} (cannot be used with {conflict})");
-}
-
-fn print_usage(kind: CmdKind, advanced: bool) {
-    println!("Apktool {VERSION} (apkrs - Rust) - a tool for reengineering Android apk files");
-    println!("with smali {SMALI_VERSION} and baksmali {BAKSMALI_VERSION}");
-    if advanced {
-        println!("Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)");
-    }
-    println!();
-    println!("General options:");
-    println!(" -q,--quiet                  Suppress normal output.");
-    println!(" -v,--verbose                Increase output verbosity.");
-    println!();
-
-    if kind == CmdKind::All || kind == CmdKind::Decode {
-        println!("apkrs d|decode [options] <apk-file>");
-        println!(
-            " -a,--all-src                Decode all sources in the apk (includes unknown dex files)."
-        );
-        println!(" -f,--force                  Force delete destination directory.");
-        println!(
-            " -j,--jobs <num>             Set the number of jobs to execute in parallel to <num>."
-        );
-        println!(" -l,--lib <package:file>     Use shared library <package> located in <file>.");
-        println!(" -o,--output <dir>           Output decoded files to <dir>. (default: apk.out)");
-        println!(" -p,--frame-path <dir>       Use framework files located in <dir>.");
-        println!(" -r,--no-res                 Do not decode resources.");
-        println!(" -s,--no-src                 Do not decode sources.");
-        println!(" -t,--frame-tag <tag>        Use framework files tagged with <tag>.");
-        if advanced {
-            println!(
-                "    --ignore-raw-values      Ignore raw attribute values in XML resource files."
-            );
-            println!(
-                "    --keep-broken-res        Decode resources even when invalid configs are detected."
-            );
-            println!(
-                "    --match-original         Keep files closest to original as possible (prevents rebuild)."
-            );
-            println!("    --no-assets              Do not decode assets.");
-            println!(
-                "    --no-debug-info          Do not include debug info in sources (.local, .param, .line, etc.)"
-            );
-            println!(
-                "    --only-manifest          Only decode AndroidManifest.xml without resources."
-            );
-            println!(
-                "    --res-resolve-mode <m>   Set resolve mode: 'default', 'greedy' or 'lazy'."
-            );
-        }
-        println!();
-    }
-
-    if kind == CmdKind::All || kind == CmdKind::Build {
-        println!("apkrs b|build [options] <apk-dir>");
-        println!(" -f,--force                  Skip changes detection and build all files.");
-        println!(
-            " -j,--jobs <num>             Set the number of jobs to execute in parallel to <num>."
-        );
-        println!(" -l,--lib <package:file>     Use shared library <package> located in <file>.");
-        println!(
-            " -o,--output <file>          Output the built apk to <file>. (default: dist/name.apk)"
-        );
-        println!(" -p,--frame-path <dir>       Use framework files located in <dir>.");
-        if advanced {
-            println!("    --aapt <file>            Use aapt2 binary located in <file>.");
-            println!(
-                "    --copy-original          Copy original AndroidManifest.xml and META-INF."
-            );
-            println!(
-                "    --debuggable             Set android:debuggable to \"true\" in AndroidManifest.xml."
-            );
-            println!(
-                "    --net-sec-conf           Add a generic network security configuration file."
-            );
-            println!(
-                "    --no-apk                 Disable repacking of the built files into a new apk."
-            );
-            println!(
-                "    --no-crunch              Disable crunching of resource files during the build step."
-            );
-        }
-        println!();
-    }
-
-    if kind == CmdKind::All || kind == CmdKind::InstallFramework {
-        println!("apkrs if|install-framework [options] <apk-file>");
-        println!(" -p,--frame-path <dir>       Set the path for framework files to <dir>.");
-        println!(" -t,--frame-tag <tag>        Suffix framework files with <tag>.");
-        println!();
-    }
-
-    if (advanced && kind == CmdKind::All) || kind == CmdKind::CleanFrameworks {
-        println!("apkrs cf|clean-frameworks [options]");
-        println!(" -a,--all                    Include all framework files regardless of tag.");
-        println!(" -p,--frame-path <dir>       Set the path for framework files to <dir>.");
-        println!(" -t,--frame-tag <tag>        Suffix framework files with <tag>.");
-        println!();
-    }
-
-    if (advanced && kind == CmdKind::All) || kind == CmdKind::ListFrameworks {
-        println!("apkrs lf|list-frameworks [options]");
-        println!(" -a,--all                    Include all framework files regardless of tag.");
-        println!(" -p,--frame-path <dir>       Set the path for framework files to <dir>.");
-        println!(" -t,--frame-tag <tag>        Suffix framework files with <tag>.");
-        println!();
-    }
-
-    if (advanced && kind == CmdKind::All) || kind == CmdKind::PublicizeResources {
-        println!("apkrs pr|publicize-resources <arsc-file>");
-        println!();
-    }
-
-    if kind == CmdKind::All {
-        println!("apkrs h|help");
-        println!();
-        println!("apkrs v|version");
-        println!();
-    }
 }

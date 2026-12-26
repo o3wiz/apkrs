@@ -12,7 +12,6 @@ pub mod log;
 pub mod meta;
 pub mod res;
 pub mod util;
-pub mod yaml;
 pub mod zip;
 
 pub use apk_builder::ApkBuilder;

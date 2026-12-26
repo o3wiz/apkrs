@@ -5,6 +5,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use parking_lot::Mutex;
+use sha1::{Digest, Sha1};
 
 use crate::config::Config;
 use crate::error::{ApktoolError, Result};
@@ -87,10 +88,11 @@ impl AaptManager {
                 return Ok(p.clone());
             }
 
-            let mut sha = sha1_smol::Sha1::new();
-            sha.update(EMBEDDED_AAPT2);
-            let digest = sha.digest().to_string();
-            let short_hash = &digest[..12];
+            let digest = Sha1::digest(EMBEDDED_AAPT2);
+            let short_hash = format!(
+                "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+                digest[0], digest[1], digest[2], digest[3], digest[4], digest[5]
+            );
             let ext = if cfg!(windows) { ".exe" } else { "" };
             let tmp_dir = std::env::temp_dir();
             let dest = tmp_dir.join(format!("apkrs_aapt2_{short_hash}{ext}"));

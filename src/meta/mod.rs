@@ -3,8 +3,9 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::{ApktoolError, Result};
-use crate::yaml::{YamlPullParser, YamlSerializer};
 
 pub const SDK_BASE: i32 = 1;
 pub const SDK_BASE_1_1: i32 = 2;
@@ -45,9 +46,12 @@ pub const SDK_BAKLAVA: i32 = 36;
 pub const SDK_CINNAMON_BUN: i32 = 37;
 pub const SDK_CUR_DEVELOPMENT: i32 = 10000;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct UsesFramework {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ids: Vec<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
 }
 
@@ -60,39 +64,16 @@ impl UsesFramework {
     pub fn is_empty(&self) -> bool {
         self.ids.is_empty() && self.tag.is_none()
     }
-
-    pub fn parse(&mut self, parser: &mut YamlPullParser<'_>) -> Result<()> {
-        self.clear();
-        parser.read_object(|p| {
-            match p.get_key()?.as_str() {
-                "ids" => {
-                    self.ids.clear();
-                    p.read_int_seq(&mut self.ids)?;
-                }
-                "tag" => {
-                    self.tag = p.get_string()?;
-                }
-                _ => {}
-            }
-            Ok(())
-        })
-    }
-
-    pub fn serialize<W: Write>(&self, serial: &mut YamlSerializer<W>) -> std::io::Result<()> {
-        if !self.ids.is_empty() {
-            serial.write_int_seq("ids", &self.ids)?;
-        }
-        if let Some(ref tag) = self.tag {
-            serial.write_string("tag", Some(tag))?;
-        }
-        Ok(())
-    }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct SdkInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub min_sdk_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub target_sdk_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_sdk_version: Option<String>,
 }
 
@@ -119,32 +100,6 @@ impl SdkInfo {
 
     pub fn max_sdk_version_int(&self) -> Result<i32> {
         to_sdk_version_int(self.max_sdk_version.as_deref())
-    }
-
-    pub fn parse(&mut self, parser: &mut YamlPullParser<'_>) -> Result<()> {
-        self.clear();
-        parser.read_object(|p| {
-            match p.get_key()?.as_str() {
-                "minSdkVersion" => self.min_sdk_version = p.get_string()?,
-                "targetSdkVersion" => self.target_sdk_version = p.get_string()?,
-                "maxSdkVersion" => self.max_sdk_version = p.get_string()?,
-                _ => {}
-            }
-            Ok(())
-        })
-    }
-
-    pub fn serialize<W: Write>(&self, serial: &mut YamlSerializer<W>) -> std::io::Result<()> {
-        if let Some(ref v) = self.min_sdk_version {
-            serial.write_string("minSdkVersion", Some(v))?;
-        }
-        if let Some(ref v) = self.target_sdk_version {
-            serial.write_string("targetSdkVersion", Some(v))?;
-        }
-        if let Some(ref v) = self.max_sdk_version {
-            serial.write_string("maxSdkVersion", Some(v))?;
-        }
-        Ok(())
     }
 }
 
@@ -208,9 +163,12 @@ pub fn to_sdk_version_int(sdk_version: Option<&str>) -> Result<i32> {
     })
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct VersionInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub version_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub version_name: Option<String>,
 }
 
@@ -227,36 +185,20 @@ impl VersionInfo {
     pub fn version_code_or_neg1(&self) -> i32 {
         self.version_code.unwrap_or(-1)
     }
-
-    pub fn parse(&mut self, parser: &mut YamlPullParser<'_>) -> Result<()> {
-        self.clear();
-        parser.read_object(|p| {
-            match p.get_key()?.as_str() {
-                "versionCode" => self.version_code = Some(p.get_int()?),
-                "versionName" => self.version_name = p.get_string()?,
-                _ => {}
-            }
-            Ok(())
-        })
-    }
-
-    pub fn serialize<W: Write>(&self, serial: &mut YamlSerializer<W>) -> std::io::Result<()> {
-        if let Some(vc) = self.version_code {
-            serial.write_int("versionCode", vc)?;
-        }
-        if let Some(ref vn) = self.version_name {
-            serial.write_string("versionName", Some(vn))?;
-        }
-        Ok(())
-    }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ResourcesInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub package_id: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub package_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub sparse_entries: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub compact_entries: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub keep_raw_values: Option<bool>,
 }
 
@@ -292,52 +234,26 @@ impl ResourcesInfo {
     pub fn is_keep_raw_values(&self) -> bool {
         self.keep_raw_values.unwrap_or(false)
     }
-
-    pub fn parse(&mut self, parser: &mut YamlPullParser<'_>) -> Result<()> {
-        self.clear();
-        parser.read_object(|p| {
-            match p.get_key()?.as_str() {
-                "packageId" => self.package_id = Some(p.get_int()?),
-                "packageName" => self.package_name = p.get_string()?,
-                "sparseEntries" => self.sparse_entries = Some(p.get_bool()?),
-                "compactEntries" => self.compact_entries = Some(p.get_bool()?),
-                "keepRawValues" => self.keep_raw_values = Some(p.get_bool()?),
-                _ => {}
-            }
-            Ok(())
-        })
-    }
-
-    pub fn serialize<W: Write>(&self, serial: &mut YamlSerializer<W>) -> std::io::Result<()> {
-        if let Some(pid) = self.package_id {
-            serial.write_int("packageId", pid)?;
-        }
-        if let Some(ref pn) = self.package_name {
-            serial.write_string("packageName", Some(pn))?;
-        }
-        if let Some(se) = self.sparse_entries {
-            serial.write_bool("sparseEntries", se)?;
-        }
-        if let Some(ce) = self.compact_entries {
-            serial.write_bool("compactEntries", ce)?;
-        }
-        if let Some(krv) = self.keep_raw_values {
-            serial.write_bool("keepRawValues", krv)?;
-        }
-        Ok(())
-    }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ApkInfo {
     pub version: Option<String>,
     pub apk_file_name: Option<String>,
+    #[serde(skip_serializing_if = "UsesFramework::is_empty")]
     pub uses_framework: UsesFramework,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub uses_library: Vec<String>,
+    #[serde(skip_serializing_if = "SdkInfo::is_empty")]
     pub sdk_info: SdkInfo,
+    #[serde(skip_serializing_if = "VersionInfo::is_empty")]
     pub version_info: VersionInfo,
+    #[serde(skip_serializing_if = "ResourcesInfo::is_empty")]
     pub resources_info: ResourcesInfo,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub feature_flags: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub do_not_compress: Vec<String>,
 }
 
@@ -348,43 +264,24 @@ impl ApkInfo {
     }
 
     pub fn parse_str(input: &str) -> Result<Self> {
-        let mut parser = YamlPullParser::new(input);
-        let mut info = ApkInfo::default();
-        parser.read_object(|p| {
-            match p.get_key()?.as_str() {
-                "version" => info.version = p.get_string()?,
-                "apkFileName" => {
-                    let name = p.get_string()?;
-                    if let Some(ref n) = name
-                        && (n == "." || n == ".." || n.contains('/') || n.contains('\\'))
-                    {
-                        return Err(ApktoolError::Security(format!(
-                            "Malicious value for apkFileName: {n}"
-                        )));
-                    }
-                    info.apk_file_name = name;
-                }
-                "usesFramework" => info.uses_framework.parse(p)?,
-                "usesLibrary" => {
-                    info.uses_library.clear();
-                    p.read_string_seq(&mut info.uses_library)?;
-                }
-                "sdkInfo" => info.sdk_info.parse(p)?,
-                "versionInfo" => info.version_info.parse(p)?,
-                "resourcesInfo" => info.resources_info.parse(p)?,
-                "featureFlags" => {
-                    let mut list = Vec::new();
-                    p.read_string_seq(&mut list)?;
-                    info.feature_flags = list.into_iter().collect();
-                }
-                "doNotCompress" => {
-                    info.do_not_compress.clear();
-                    p.read_string_seq(&mut info.do_not_compress)?;
-                }
-                _ => {}
-            }
-            Ok(())
-        })?;
+        let opts = serde_saphyr::options! {
+            duplicate_keys: serde_saphyr::DuplicateKeyPolicy::LastWins,
+        };
+        let info = serde_saphyr::from_str_with_options::<Option<ApkInfo>>(input, opts)
+            .map_err(|err| ApktoolError::YamlSyntax {
+                line: err.location().map(|loc| loc.line() as usize).unwrap_or(0),
+                message: err.to_string(),
+            })?
+            .unwrap_or_default();
+
+        if let Some(ref name) = info.apk_file_name
+            && (name == "." || name == ".." || name.contains('/') || name.contains('\\'))
+        {
+            return Err(ApktoolError::Security(format!(
+                "Malicious value for apkFileName: {name}"
+            )));
+        }
+
         Ok(info)
     }
 
@@ -396,36 +293,75 @@ impl ApkInfo {
     }
 
     pub fn to_yaml_string(&self) -> Result<String> {
-        let mut buf = Vec::with_capacity(512);
-        self.serialize(&mut buf)?;
-        Ok(String::from_utf8(buf).unwrap())
+        serde_saphyr::to_string(self).map_err(|e| ApktoolError::msg(e.to_string()))
     }
 
-    pub fn serialize<W: Write>(&self, writer: W) -> std::io::Result<()> {
-        let mut serial = YamlSerializer::new(writer);
-        serial.write_string("version", self.version.as_deref())?;
-        serial.write_string("apkFileName", self.apk_file_name.as_deref())?;
-        if !self.uses_framework.is_empty() {
-            serial.write_object("usesFramework", |s| self.uses_framework.serialize(s))?;
-        }
-        if !self.uses_library.is_empty() {
-            serial.write_string_seq("usesLibrary", &self.uses_library)?;
-        }
-        if !self.sdk_info.is_empty() {
-            serial.write_object("sdkInfo", |s| self.sdk_info.serialize(s))?;
-        }
-        if !self.version_info.is_empty() {
-            serial.write_object("versionInfo", |s| self.version_info.serialize(s))?;
-        }
-        if !self.resources_info.is_empty() {
-            serial.write_object("resourcesInfo", |s| self.resources_info.serialize(s))?;
-        }
-        if !self.feature_flags.is_empty() {
-            serial.write_string_seq("featureFlags", &self.feature_flags)?;
-        }
-        if !self.do_not_compress.is_empty() {
-            serial.write_string_seq("doNotCompress", &self.do_not_compress)?;
-        }
-        serial.flush()
+    pub fn serialize<W: Write>(&self, mut writer: W) -> std::io::Result<()> {
+        serde_saphyr::to_io_writer(&mut writer, self)
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
+        writer.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yaml_roundtrip_and_unknown_fields() {
+        let raw = "\
+version: 3.1.0
+apkFileName: testapp.apk
+isFrameworkApk: false
+usesFramework:
+  ids:
+  - 1
+sdkInfo:
+  minSdkVersion: 14
+  targetSdkVersion: Tiramisu
+versionInfo:
+  versionCode: 42
+  versionName: 1.0
+resourcesInfo:
+  packageId: 127
+  sparseEntries: false
+featureFlags:
+- brut.feature.permission
+doNotCompress:
+- arsc
+- assets/0byte_file.jpg
+";
+        let info = ApkInfo::parse_str(raw).unwrap();
+        assert_eq!(info.version.as_deref(), Some("3.1.0"));
+        assert_eq!(info.apk_file_name.as_deref(), Some("testapp.apk"));
+        assert_eq!(info.uses_framework.ids, vec![1]);
+        assert_eq!(info.sdk_info.min_sdk_version.as_deref(), Some("14"));
+        assert_eq!(info.sdk_info.min_sdk_version_int().unwrap(), 14);
+        assert_eq!(
+            info.sdk_info.target_sdk_version_int().unwrap(),
+            SDK_TIRAMISU
+        );
+        assert_eq!(info.version_info.version_code, Some(42));
+        assert_eq!(info.version_info.version_name.as_deref(), Some("1.0"));
+        assert_eq!(info.resources_info.package_id, Some(127));
+        assert_eq!(info.resources_info.sparse_entries, Some(false));
+        assert!(info.feature_flags.contains("brut.feature.permission"));
+        assert_eq!(info.do_not_compress, vec!["arsc", "assets/0byte_file.jpg"]);
+
+        let serialized = info.to_yaml_string().unwrap();
+        let reparsed = ApkInfo::parse_str(&serialized).unwrap();
+        assert_eq!(info, reparsed);
+    }
+
+    #[test]
+    fn rejects_malicious_apk_file_name_and_syntax_errors() {
+        assert!(matches!(
+            ApkInfo::parse_str("version: 3.1.0\napkFileName: ../evil.apk\n"),
+            Err(ApktoolError::Security(_))
+        ));
+        assert!(matches!(
+            ApkInfo::parse_str("version: [unterminated\n"),
+            Err(ApktoolError::YamlSyntax { .. })
+        ));
     }
 }

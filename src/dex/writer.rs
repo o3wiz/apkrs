@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use sha1::{Digest, Sha1};
 
 use crate::dex::mutf8::{
     cmp_mutf8_dex_order, encode_str_to_mutf8, mutf8_utf16_len, write_sleb128, write_uleb128,
@@ -1224,9 +1225,7 @@ pub fn write_dex(classes: Vec<SmaliClass>, api_level: u32) -> Result<Vec<u8>> {
     patch_u32(&mut out, 108, data_off as u32);
 
     // 14. Compute SHA-1 signature (bytes 32..) and SIMD Adler-32 checksum (bytes 12..)
-    let mut sha = sha1_smol::Sha1::new();
-    sha.update(&out[32..]);
-    let sig = sha.digest().bytes();
+    let sig = Sha1::digest(&out[32..]);
     out[12..32].copy_from_slice(&sig);
 
     let checksum = simd_adler32::adler32(&&out[12..]);

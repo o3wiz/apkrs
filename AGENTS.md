@@ -9,7 +9,7 @@
 - `src/apk_decoder.rs`, `src/apk_builder.rs`, `src/apk_file.rs`: high-level APK decode/build pipelines and archive wrappers.
 - `src/dex/`: DEX reader/writer, MUTF-8 codec, Dalvik opcodes, Baksmali disassembler, and Smali parser/AST.
 - `src/res/`: ARSC/AXML binary parsers, resource table and value decoding, XML serializer, 9-patch PNG decoder, framework manager, and `aapt2` invoker.
-- `src/zip/`, `src/yaml/`, `src/meta/`, `src/util/`: memory-mapped ZIP reader, parallel ZIP writer, `apktool.yml` parser/serializer, and binary/text/IO helpers.
+- `src/zip/`, `src/meta/`, `src/util/`: memory-mapped ZIP reader, parallel ZIP writer, `apktool.yml` metadata model (`serde-saphyr`), and binary/text/IO helpers.
 - `prebuilt/`: embedded Apache-2.0 `android-framework.jar` and platform `aapt2` binaries (`macosx`, `linux`, `windows`).
 - `packaging/homebrew/render-formula.sh`: Homebrew Formula generator validated in CI and run on tag releases.
 - `tests/`: self-contained integration suites (`tests/apktool_parity.rs`, `tests/cli_e2e.rs`, shared helpers in `tests/common/mod.rs`, and bundled Apache-2.0 fixtures under `tests/fixtures/`).
