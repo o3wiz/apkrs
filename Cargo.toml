@@ -1,6 +1,37 @@
 [package]
 name = "apkrs"
-version = "0.1.0"
+version = "3.1.0"
 edition = "2024"
+description = "A fast, full-featured pure-Rust clone of Apktool"
+license = "Apache-2.0"
+
+[lib]
+name = "apkrs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "apkrs"
+path = "src/main.rs"
 
 [dependencies]
+crc32fast = "1.5"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+indexmap = "2.10"
+memmap2 = "0.9"
+parking_lot = "0.12"
+png = "0.18"
+quick-xml = "0.41"
+rayon = "1.12"
+rustc-hash = "2.1"
+sha1_smol = "1.0"
+simd-adler32 = "0.3"
+tempfile = "3.27"
+thiserror = "2.0"
+walkdir = "2.5"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
