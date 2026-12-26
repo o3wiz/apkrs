@@ -1,0 +1,16 @@
+pub mod aapt;
+pub mod arsc_parser;
+pub mod axml_parser;
+pub mod chunk;
+pub mod config;
+pub mod data;
+pub mod decoder;
+pub mod framework;
+pub mod id;
+pub mod nine_patch;
+pub mod string_encoder;
+pub mod string_pool;
+pub mod table;
+pub mod value;
+pub mod xml_serializer;
+pub mod xml_utils;

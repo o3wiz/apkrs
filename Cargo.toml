@@ -2,5 +2,46 @@
 name = "apkrs"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.95"
+description = "A fast, full-featured pure-Rust tool for decoding and rebuilding Android APK files"
+license = "Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/o3wiz/apkrs"
+keywords = ["apk", "android", "apktool", "smali", "reverse-engineering"]
+categories = ["command-line-utilities", "development-tools"]
+default-run = "apkrs"
+
+[lib]
+name = "apkrs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "apkrs"
+path = "src/main.rs"
 
 [dependencies]
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions"] }
+crc32fast = "1.5"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+hexf-parse = "0.2"
+indexmap = "2.10"
+memmap2 = "0.9"
+parking_lot = "0.12"
+png = "0.18"
+quick-xml = "0.41"
+rayon = "1.12"
+rustc-hash = "2.1"
+serde = { version = "1.0", features = ["derive"] }
+serde-saphyr = { version = "3.2", default-features = false, features = ["serialize", "deserialize"] }
+sha1 = { version = "0.11", default-features = false }
+simd-adler32 = "0.3"
+tempfile = "3.27"
+thiserror = "2.0"
+walkdir = "2.5"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
